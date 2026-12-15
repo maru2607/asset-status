@@ -212,23 +212,41 @@
          One row per class: label / current % / input. The input has a
          single dedicated width rule — no competing width utilities —
          so rows can never overlap or shift (a past bug). */
+      /* 2段グリッド：1段目 クラス名／現在額（割合）、2段目 目標額入力／達成時%。
+         列の右端と入力欄の位置を行ごとに固定し、金額の桁数でずれないようにする。 */
       .target-row {
-        display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-        padding: 9px 0; border-bottom: 1px solid var(--border);
+        display: grid; grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 12px; row-gap: 6px; align-items: center;
+        padding: 10px 0; border-bottom: 1px solid var(--border);
       }
       .target-row:last-of-type { border-bottom: 0; }
-      .target-label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; }
-      .target-current { flex: 0 0 74px; text-align: right; color: var(--dim); font-size: 14px; }
-      .target-input-wrap { flex: 0 0 96px; width: 96px; display: flex; align-items: center; gap: 5px; }
+      .target-label { grid-column: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; white-space: nowrap; }
+      .target-current { grid-column: 2; text-align: right; color: var(--dim); font-size: 13.5px; white-space: nowrap; }
+      .target-current b { color: var(--text); font-weight: 700; font-size: 14px; }
+      .target-input-wrap { grid-column: 1; display: flex; align-items: center; gap: 5px; padding-left: 18px; }
       .target-input {
-        width: 72px; flex: 0 0 72px;
+        width: 104px; flex: 0 0 104px;
         border: 1px solid var(--border); border-radius: 10px;
         background: var(--surface-2); color: var(--text);
         padding: 8px 10px; text-align: right; outline: none;
       }
       .target-input:focus { border-color: var(--accent); }
       .target-unit { color: var(--dim); font-size: 14px; }
-      .target-achieved { flex: 1 1 100%; text-align: right; font-size: 13px; color: var(--dim); margin-top: -4px; }
+      .target-achieved { grid-column: 2; text-align: right; font-size: 13px; color: var(--dim); white-space: nowrap; }
+
+      /* リバランス提案：クラス名／目安ピル、目標額との差／差額 の2段グリッド。
+         ピルと差額の右端を全行でそろえる。 */
+      .reb-list { list-style: none; margin: 8px 0 0; padding: 0; }
+      .reb-row {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 12px; row-gap: 3px; align-items: center;
+        padding: 8px 0; border-bottom: 1px solid var(--border);
+      }
+      .reb-row:last-child { border-bottom: 0; }
+      .reb-name { grid-column: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 14.5px; white-space: nowrap; }
+      .reb-pill { grid-column: 2; justify-self: end; min-width: 92px; justify-content: center; white-space: nowrap; }
+      .reb-cap { grid-column: 1; padding-left: 18px; font-size: 12.5px; color: var(--dim); white-space: nowrap; }
+      .reb-amt { grid-column: 2; text-align: right; font-weight: 700; font-size: 15px; white-space: nowrap; }
 
       .mix-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
       .mix-name { flex: 1 1 auto; font-size: 14px; display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -315,8 +333,6 @@
       .bd-switch .chip { flex:1 1 auto; }
       .compact-details { margin-top:12px; }
       .compact-details > summary { cursor:pointer; font-size:14px; font-weight:700; color:var(--accent-strong); padding:6px 0; }
-      .target-input-wrap { flex:0 0 150px; width:150px; }
-      .target-input { width:126px; flex:0 0 126px; }
       .summary-preview pre { margin: 0; padding: 0 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.8; color: var(--text); max-height: 420px; overflow: auto; }
     </style>
   </head>
@@ -2087,14 +2103,14 @@
         var cur = curMap[c] || { value: 0, pct: 0 };
         return '<div class="target-row">' +
           '<span class="target-label"><span class="dot" style="background:' + colorFor(c, i) + '"></span>' + esc(c) + "</span>" +
-          '<span class="target-current num" style="flex:0 0 auto">現在 ' + fmtYen(cur.value) + "<br>(" + fmtPct(cur.pct) + ")</span>" +
+          '<span class="target-current num">現在 <b>' + fmtYen(cur.value) + "</b>（" + fmtPct(cur.pct) + "）</span>" +
           '<span class="target-input-wrap"><input class="target-input num" type="text" inputmode="decimal" data-target-yen="' + esc(c) +
             '" value="' + targetAmountFor(c, total) + '" aria-label="目標額 ' + esc(c) + '"><span class="target-unit">円</span></span>' +
           '<span class="target-achieved num" data-target-achieved="' + esc(c) + '">' + achievedPctText(targetAmountFor(c, total)) + "</span>" +
         "</div>";
       }).join("");
       return '<section class="card"><h2>目標額（円）とリバランス提案</h2>' +
-        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は％ではなく円額で入れられます（「2000万」も可）。各行の下に、その目標額を達成したとき総資産の何%になるかを表示します。</p>' + rows +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は％ではなく円額で入れられます（「2000万」も可）。目標額の右に、その目標額を達成したとき総資産の何%になるかを表示します。</p>' + rows +
         '<p class="num" style="margin:12px 0 0;font-size:14px" id="targetSum">' + targetSumInner() + "</p>" +
         '<div id="rebalanceBox">' + rebalanceHTML() + "</div></section>";
     }
@@ -2117,13 +2133,13 @@
       }).filter(function(r){ return Math.abs(r.diff) >= 10000; })
         .sort(function(a,b){ return Math.abs(b.diff) - Math.abs(a.diff); });
       if (rows.length === 0) return '<p style="font-size:14px;margin:10px 0 0">現在の配分は目標額にほぼ沿っています（差が10,000円未満のクラスだけです）。</p>';
-      return '<ul class="slice-list" style="margin-top:8px">' + rows.map(function(r) {
+      return '<ul class="reb-list">' + rows.map(function(r) {
         var buy = r.diff > 0;
-        return "<li><div class=\"slice-head\">" +
-          '<span class="dot" style="background:' + colorFor(r.name, r.idx) + '"></span>' +
-          '<span class="slice-name">' + esc(r.name) + "</span>" +
-          '<span class="pill" style="background:' + (buy ? "var(--green-soft)" : "var(--pink-soft)") + ";color:" + (buy ? "var(--green)" : "var(--danger)") + '">' + (buy ? "買い増し目安" : "減らす目安") + "</span>" +
-          '<span class="slice-val num">' + fmtYen(Math.abs(r.diff)) + "</span></div></li>";
+        return '<li class="reb-row">' +
+          '<span class="reb-name"><span class="dot" style="background:' + colorFor(r.name, r.idx) + '"></span>' + esc(r.name) + "</span>" +
+          '<span class="pill reb-pill" style="background:' + (buy ? "var(--green-soft)" : "var(--pink-soft)") + ";color:" + (buy ? "var(--green)" : "var(--danger)") + '">' + (buy ? "買い増し目安" : "減らす目安") + "</span>" +
+          '<span class="reb-cap">目標額との差</span>' +
+          '<span class="reb-amt num">' + (buy ? "＋" : "−") + fmtYen(Math.abs(r.diff)) + "</span></li>";
       }).join("") + "</ul>" +
       '<p class="note" style="margin-top:10px">目標額との単純な差です。実際の売買判断は手数料・税金も含めてご検討ください。</p>';
     }
