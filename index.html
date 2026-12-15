@@ -296,6 +296,26 @@
       @media (prefers-color-scheme: dark) { .advice-mark-warn { background: #3d3423; color: var(--amber); } }
       .summary-preview { margin-top: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
       .summary-preview summary { cursor: pointer; padding: 10px 14px; font-size: 14px; font-weight: 600; min-height: 2.25rem; }
+      /* ---------- 円の守り枠 / breakdown switch ---------- */
+      .guard-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+      .guard-stat { background:var(--surface-2); border-radius:var(--radius-sm); padding:10px 12px; }
+      .guard-stat .gl { font-size:12.5px; font-weight:700; color:var(--dim); }
+      .guard-stat .gv { font-size:19px; font-weight:800; line-height:1.3; overflow-wrap:anywhere; }
+      .guard-row { padding:12px 0; border-bottom:1px solid var(--border); }
+      .guard-row:last-of-type { border-bottom:0; }
+      .guard-inputs { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+      .guard-inputs label { font-size:12.5px; color:var(--dim); font-weight:600; display:block; }
+      .guard-inputs input, .guard-name { width:100%; border:1px solid var(--border); border-radius:10px; background:var(--surface-2); color:var(--text); padding:8px 10px; outline:none; margin-top:3px; }
+      .guard-inputs input { text-align:right; }
+      .guard-checks { display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:13.5px; }
+      .guard-checks label { display:inline-flex; align-items:center; gap:6px; }
+      .guard-checks input[type="checkbox"] { width:20px; height:20px; accent-color:var(--accent); }
+      .bd-switch { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+      .bd-switch .chip { flex:1 1 auto; }
+      .compact-details { margin-top:12px; }
+      .compact-details > summary { cursor:pointer; font-size:14px; font-weight:700; color:var(--accent-strong); padding:6px 0; }
+      .target-input-wrap { flex:0 0 150px; width:150px; }
+      .target-input { width:126px; flex:0 0 126px; }
       .summary-preview pre { margin: 0; padding: 0 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.8; color: var(--text); max-height: 420px; overflow: auto; }
     </style>
   </head>
@@ -343,6 +363,46 @@
     }
 
     var DEFAULT_TARGETS = {"株式":60,"債券":10,"国債":0,"不動産":5,"コモディティ":5,"現金":10,"暗号資産":5,"年金":5,"その他":0};
+    function defaultGuard() {
+      return {
+        downName: "頭金枠", downTarget: 10000000, cashTotal: 9190000,
+        items: [
+          { id:"guard-living", name:"生活防衛資金", current:3000000, target:3000000, inCash:true, inDown:false },
+          { id:"guard-down-cash", name:"頭金用の現金", current:1000000, target:3000000, inCash:true, inDown:true },
+          { id:"guard-crash", name:"暴落用の現金", current:2000000, target:2000000, inCash:true, inDown:false },
+          { id:"guard-jgb", name:"国債", current:5000000, target:5000000, inCash:false, inDown:true },
+          { id:"guard-vig", name:"頭金用のVIG", current:0, target:2000000, inCash:false, inDown:true },
+          { id:"guard-rakuten-vym", name:"頭金用の楽天VYM", current:0, target:0, inCash:false, inDown:true }
+        ]
+      };
+    }
+    function sanitizeGuard(g) {
+      var out = defaultGuard();
+      if (!g || typeof g !== "object") return out;
+      if (typeof g.downName === "string" && g.downName.trim()) out.downName = g.downName;
+      if (Number.isFinite(Number(g.downTarget)) && Number(g.downTarget) >= 0) out.downTarget = Number(g.downTarget);
+      if (Number.isFinite(Number(g.cashTotal)) && Number(g.cashTotal) >= 0) out.cashTotal = Number(g.cashTotal);
+      if (Array.isArray(g.items)) {
+        out.items = g.items.filter(function(x){ return x && typeof x === "object"; }).map(function(x) {
+          return {
+            id: typeof x.id === "string" && x.id ? x.id : newId(),
+            name: typeof x.name === "string" ? x.name : "",
+            current: Number.isFinite(Number(x.current)) && Number(x.current) >= 0 ? Number(x.current) : 0,
+            target: Number.isFinite(Number(x.target)) && Number(x.target) >= 0 ? Number(x.target) : 0,
+            inCash: !!x.inCash, inDown: !!x.inDown
+          };
+        });
+      }
+      return out;
+    }
+    function sanitizeTargetAmounts(t) {
+      var out = {};
+      if (t && typeof t === "object") Object.keys(t).forEach(function(k) {
+        var v = Number(t[k]);
+        if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v) && v >= 0) out[k] = v;
+      });
+      return out;
+    }
     var DEFAULT_FIRE = {
       currentAge: 32, monthlySaving: 210000, annualReturnPct: 4,
       annualSpending: 0, sideIncome: 0, withdrawalRatePct: 4,
@@ -854,7 +914,7 @@
     var state = null;
     function newId() { return "id-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36); }
     function blankState() {
-      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), fire: Object.assign({}, DEFAULT_FIRE) };
+      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), fire: Object.assign({}, DEFAULT_FIRE) };
     }
     // ---- Tolerant field picking for imports from other editions ----
     // The full-stack (Muse) edition and the old Lovable edition do not
@@ -1036,6 +1096,8 @@
             if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v)) s.targets[k] = v;
           });
         }
+        s.targetAmounts = sanitizeTargetAmounts(c.targetAmounts);
+        s.guard = sanitizeGuard(c.guard);
         s.fire = sanitizeFire(c.fire || c.fireSettings || c.fireConfig);
         return s;
       }
@@ -1109,7 +1171,7 @@
       if (restoreInfo && restoreInfo.kind === "stash") recoveryPending = true;
       return blankState();
     }
-    function saveState() {
+    function saveState(note) {
       // Unrecovered stash state: never overwrite the stored original.
       // The only way out is a deliberate JSON import (which clears
       // recoveryPending first) — every automatic or incidental save
@@ -1127,7 +1189,7 @@
         ok = localStorage.getItem(LS_KEY) === payload;
       } catch (e) { ok = false; storageOK = false; }
       if (ok) { lastSavedAt = new Date(); lastPayload = payload; }
-      updateSaveStatus(ok);
+      updateSaveStatus(ok, ok && note ? note + " " + lastSavedAt.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : undefined);
       return ok;
     }
     function testStorage() {
@@ -1277,7 +1339,7 @@
     // ------------------------------------------------------------------
     var TABS = [
       { id: "dashboard", label: "概要" },
-      { id: "assets", label: "資産" },
+      { id: "assets", label: "資産・守り枠" },
       { id: "simulate", label: "暴落・為替" },
       { id: "fire", label: "FIRE" },
       { id: "data", label: "記録・データ" }
@@ -1359,6 +1421,104 @@
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
         '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約70%・ユーロ約10%・円約5%・その他約15%、全米株式や為替ヘッジなしのゴールドは米ドル100%、VGK等の欧州株はユーロ約70%・その他約30%、為替ヘッジありは円100%）。内訳は「資産」タブの編集画面で変更できます。GBP・CHFなどは「その他」にまとめています。</p></section>';
     }
+
+    // ------------------------------------------------------------------
+    // 円の守り枠 (purpose buckets, yen targets; separate from holdings
+    // so amounts are never double-counted in the total)
+    // ------------------------------------------------------------------
+    var breakdownMode = "class"; // class | currency | sector
+    function guardTotals() {
+      var g = state.guard || defaultGuard();
+      var total = 0, down = 0, cashAlloc = 0;
+      g.items.forEach(function(it) {
+        total += it.current || 0;
+        if (it.inDown) down += it.current || 0;
+        if (it.inCash) cashAlloc += it.current || 0;
+      });
+      return { total: total, down: down, cashAlloc: cashAlloc,
+               free: (g.cashTotal || 0) - cashAlloc,
+               downTarget: g.downTarget || 0,
+               downPct: g.downTarget > 0 ? Math.min(100, down / g.downTarget * 100) : 0 };
+    }
+    function guardCardHTML() {
+      var g = state.guard || defaultGuard();
+      var t = guardTotals();
+      var rows = g.items.map(function(it) {
+        var short = Math.max(0, (it.target || 0) - (it.current || 0));
+        var rate = it.target > 0 ? Math.min(100, it.current / it.target * 100) : null;
+        return '<li><div class="slice-head"><span class="slice-name">' + esc(it.name || "（名前なし）") + "</span>" +
+          '<span class="slice-val num">' + fmtYen(it.current) + "</span></div>" +
+          '<p class="num" style="margin:2px 0 0;font-size:13px;color:var(--dim)">目標 ' + fmtYen(it.target) +
+          (rate !== null ? " ／ 達成率 " + fmtPct(rate) + " ／ あと " + fmtYen(short) : "（未設定）") + "</p></li>";
+      }).join("");
+      return '<section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px">' +
+        '<h2 style="margin:0">円の守り枠</h2>' +
+        '<button type="button" data-action="go-assets" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:7px 13px;font-size:13px;font-weight:700">入力・編集 →</button></div>' +
+        '<div class="guard-grid">' +
+          '<div class="guard-stat"><div class="gl">守り枠 合計</div><div class="gv num">' + fmtYen(t.total) + "</div></div>" +
+          '<div class="guard-stat"><div class="gl">' + esc(g.downName || "頭金枠") + '</div><div class="gv num">' + fmtYen(t.down) + "</div>" +
+          '<div class="num" style="font-size:13px;color:var(--dim)">目標 ' + fmtYen(t.downTarget) + " ／ " + fmtPct(t.downPct) + "</div></div>" +
+        "</div>" +
+        '<div class="progress-track" style="margin-top:10px"><div class="progress-fill" style="background:var(--green);width:' + t.downPct.toFixed(1) + '%"></div></div>' +
+        '<details class="compact-details"><summary>目的別の内訳を見る</summary>' +
+        '<ul class="slice-list" style="margin-top:4px">' + rows + "</ul>" +
+        '<p class="num" style="margin:10px 0 0;font-size:14px">現金合計 ' + fmtYen(g.cashTotal || 0) +
+        " ／ 現金の割り当て済み " + fmtYen(t.cashAlloc) + " ／ 自由枠 " + fmtYen(t.free) + "</p>" +
+        '<p class="note" style="margin-top:6px">項目名・現在額・目標額は「資産・守り枠」タブの一番上で円入力できます。総資産には二重に数えていません。</p></details></section>';
+    }
+    function guardEditorHTML() {
+      var g = state.guard || defaultGuard();
+      var t = guardTotals();
+      var rows = g.items.map(function(it) {
+        return '<div class="guard-row" data-guard-row="' + esc(it.id) + '">' +
+          '<input class="guard-name" type="text" data-guard-field="name" data-id="' + esc(it.id) + '" value="' + esc(it.name) + '" aria-label="項目名" placeholder="項目名">' +
+          '<div class="guard-inputs">' +
+            '<label>現在額（円）<input class="num" type="text" inputmode="decimal" data-guard-field="current" data-id="' + esc(it.id) + '" value="' + it.current + '" aria-label="現在額"></label>' +
+            '<label>目標額（円）<input class="num" type="text" inputmode="decimal" data-guard-field="target" data-id="' + esc(it.id) + '" value="' + it.target + '" aria-label="目標額"></label>' +
+          "</div>" +
+          '<div class="guard-checks">' +
+            '<label><input type="checkbox" data-guard-field="inCash" data-id="' + esc(it.id) + '"' + (it.inCash ? " checked" : "") + ">現金の割り当てに含める</label>" +
+            '<label><input type="checkbox" data-guard-field="inDown" data-id="' + esc(it.id) + '"' + (it.inDown ? " checked" : "") + ">" + esc(g.downName || "頭金枠") + "に含める</label>" +
+            '<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:13px" data-action="delete-guard" data-id="' + esc(it.id) + '">削除</button>' +
+          "</div></div>";
+      }).join("");
+      return '<section class="card"><h2>円の守り枠（円で入力）</h2>' +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">項目名・現在額・目標額を自分で入れられます。「300万」のような入力もできます。入力すると自動で保存され、概要にすぐ反映されます。</p>' +
+        '<p class="num" id="guardSummary" style="margin:0 0 4px;font-size:14px">守り枠 合計 <b>' + fmtYen(t.total) + "</b> ／ " + esc(g.downName || "頭金枠") + " <b>" + fmtYen(t.down) + "</b>（目標 " + fmtYen(t.downTarget) + "）／ 自由枠 <b>" + fmtYen(t.free) + "</b></p>" +
+        '<p class="small" id="guardFeedback" role="status" style="margin:0;color:var(--green);font-weight:700"></p>' +
+        rows +
+        '<div class="btn-row"><button type="button" class="btn-ghost" data-action="add-guard">＋ 項目を追加</button></div>' +
+        '<details class="compact-details"><summary>現金合計・頭金枠の設定</summary>' +
+        '<div class="guard-inputs">' +
+          '<label>現金合計（円）<input class="num" type="text" inputmode="decimal" data-guard-setting="cashTotal" value="' + (g.cashTotal || 0) + '" aria-label="現金合計"></label>' +
+          '<label>' + esc(g.downName || "頭金枠") + 'の目標額（円）<input class="num" type="text" inputmode="decimal" data-guard-setting="downTarget" value="' + (g.downTarget || 0) + '" aria-label="頭金枠の目標額"></label>' +
+        "</div>" +
+        '<label style="font-size:12.5px;color:var(--dim);font-weight:600;display:block;margin-top:8px">頭金枠の名前<input class="guard-name" type="text" data-guard-setting="downName" value="' + esc(g.downName || "頭金枠") + '" aria-label="頭金枠の名前"></label>' +
+        "</details></section>";
+    }
+    function breakdownCardHTML(holdings, total, byClass, byCurrency, mix) {
+      var modes = [["class","資産クラス別"],["currency","通貨別"],["sector","分野別"]];
+      var btns = modes.map(function(m) {
+        return '<button type="button" class="chip" data-breakdown="' + m[0] + '" aria-pressed="' + (breakdownMode === m[0]) + '">' + m[1] + "</button>";
+      }).join("");
+      var body = "";
+      if (breakdownMode === "currency") {
+        body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
+          '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
+          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産・守り枠」タブの編集画面で変更できます。GBP・CHFなどは「その他」にまとめています。</p></details>';
+      } else if (breakdownMode === "sector") {
+        body = mix.slices.length > 0
+          ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
+            '<div style="flex:1 1 220px">' + sliceListHTML(mix.slices) + "</div></div>" +
+            '<details class="compact-details"><summary>集計の前提</summary><p class="note">割合は投資総資産（' + fmtYen(mix.investedTotal) + '＝現金クラスを除いた合計）に対する比率です。' +
+            (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は対象外、国債は「債券」分野に含めています。" : "") + "</p></details>"
+          : '<p class="dim" style="font-size:14px;margin:0">分野に割り当てられる資産がまだありません。</p>';
+      } else {
+        body = '<div class="donut-flex">' + donutSVG(byClass, 168, fmtYen(total), "総資産") +
+          '<div style="flex:1 1 220px">' + sliceListHTML(byClass) + "</div></div>";
+      }
+      return '<section class="card"><h2>内訳</h2><div class="bd-switch" role="tablist" aria-label="内訳の種類">' + btns + "</div>" + body + "</section>";
+    }
     function dashboardHTML() {
       var holdings = state.assets;
       if (holdings.length === 0) {
@@ -1368,6 +1528,7 @@
             '<p class="dim" style="font-size:14px;line-height:1.8;margin:10px 0 0">保有している投資信託・ETF・預金などを登録すると、配分の見える化、暴落シミュレーション、FIREの到達予測ができるようになります。商品名を入れるだけで、資産クラス・通貨・分野は自動で判定されます（あとから直せます）。</p>' +
             '<button type="button" class="btn-primary" style="margin-top:16px" data-action="go-assets">資産を登録する</button>' +
           "</section>" +
+          guardCardHTML() +
           '<section class="card"><p class="dim" style="font-size:14px;line-height:1.8;margin:0">以前の資産ダッシュボードから引き継ぐ場合は、「記録・データ」タブから書き出したJSONを読み込めます。</p></section>' +
         "</div>";
       }
@@ -1395,15 +1556,15 @@
       } else {
         html += '<p class="dim" style="margin:12px 0 0;font-size:14px">まだ記録がありません。今の資産を記録しておくと、次回から増減が見られます。</p>';
       }
-      html += '<div style="margin-top:20px;border-top:1px solid var(--border);padding-top:20px">';
+      html += '<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">';
       if (fireRes) {
-        html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">' +
-          '<h2 style="margin:0">FIREまでの進捗</h2>' +
-          '<button type="button" data-action="go-fire" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:7px 13px;font-size:13px;font-weight:700">詳しく見る →</button></div>';
-        html += '<div style="display:grid;gap:20px">' +
+        html += '<p class="num" style="margin:0;font-size:15px"><b>FIREまで</b>　サイドFIRE ' +
+          (fireRes.yearsSide !== null ? "あと" + fireRes.yearsSide + "年（" + fireRes.reachAgeSide + "歳）" : "到達時期は未定") +
+          " ／ 完全FIRE " + (fireRes.yearsFull !== null ? "あと" + fireRes.yearsFull + "年（" + fireRes.reachAgeFull + "歳）" : "到達時期は未定") + "</p>";
+        html += '<details class="compact-details"><summary>FIREの進捗の詳細</summary><div style="display:grid;gap:16px;margin-top:8px">' +
           fireProgressRowHTML("サイドFIRE", "var(--green)", fireRes.targetSide, total, fireRes.progressSide, fireRes.reachAgeSide, fireRes.yearsSide) +
           fireProgressRowHTML("完全FIRE", "var(--accent)", fireRes.targetFull, total, fireRes.progressFull, fireRes.reachAgeFull, fireRes.yearsFull) +
-          "</div>";
+          '</div><button type="button" data-action="go-fire" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:7px 13px;font-size:13px;font-weight:700;margin-top:10px">FIREタブで詳しく見る →</button></details>';
       } else {
         html += "<h2 style=\"margin:0 0 8px\">FIREシミュレーション</h2>" +
           '<p class="dim" style="margin:0;font-size:14px;line-height:1.8">年間支出を入力すると、完全FIRE・サイドFIREの到達年齢と進捗がここに表示されます。</p>' +
@@ -1415,34 +1576,20 @@
         '<span class="small dim" id="snapFeedback" role="status"></span></div>';
       html += "</section>";
 
-      // Asset class donut
-      html += '<section class="card"><h2>資産クラス別の割合</h2><div class="donut-flex">' +
-        donutSVG(byClass, 168, fmtYen(total), "総資産") +
-        '<div style="flex:1 1 220px">' + sliceListHTML(byClass) + "</div></div></section>";
-
-      // Sector mix donut
-      if (mix.slices.length > 0) {
-        html += '<section class="card"><h2>分野（セクター）別の割合</h2><div class="donut-flex">' +
-          donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
-          '<div style="flex:1 1 220px">' + sliceListHTML(mix.slices) + "</div></div>" +
-          '<p class="note divider-note">割合は投資総資産（' + fmtYen(mix.investedTotal) + "＝現金クラスを除いた資産の合計）に対する比率です。" +
-          (mix.excludedTotal > 0 ? "預金・MMFなどの現金クラス（" + fmtYen(mix.excludedTotal) + "）は分野に割り当てにくいため対象外にしています。国債は「債券」分野として投資総資産に含めています。" : "") +
-          "分野の内訳は各資産の推定（または資産の編集画面で設定した内訳）を金額で加重平均したものです。各資産の内訳は、合計が100.0%でない場合も計算時に割合按分で合計100.0%に正規化してから使います（未配分・超過分で全体の割合がずれることはありません）。</p></section>";
-      }
-
-      // Currency (grouped 円建て/ドル建て/ユーロ建て/その他, yen-based)
-      html += currencyCardHTML(holdings, total);
+      // 円の守り枠 (compact, right under the hero) + one breakdown card
+      html += guardCardHTML();
+      html += breakdownCardHTML(holdings, total, byClass, byCurrency, mix);
 
       // Rule-based advice (no external AI in this static edition)
-      html += '<section class="card"><h2>アドバイス</h2>' + adviceHTML(byClass, byCurrency, mix, fireRes, total) + "</section>";
+      html += '<section class="card"><details><summary style="cursor:pointer;font-size:17px;font-weight:700">アドバイスを見る</summary>' + adviceHTML(byClass, byCurrency, mix, fireRes, total) + "</details></section>";
 
       // AI consultation summary (copy & paste into a chat)
-      html += '<section class="card"><h2>AIに相談する</h2>' +
+      html += '<section class="card"><details><summary style="cursor:pointer;font-size:17px;font-weight:700">AIに相談する</summary><div style="margin-top:12px">' +
         '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">いま登録されている資産・目標配分・FIREの条件を文章にまとめます。各資産の商品名・資産クラス・金額（円）の一覧も含みます。下のボタンでコピーして、チャットなどに貼ると、内容をもとに相談できます。コピーされるのはこの端末の中で作った要約だけで、データが自動でどこかへ送信されることはありません。</p>' +
         '<div class="btn-row"><button type="button" class="btn-primary" data-action="copy-ai-summary">AI相談用の要約をコピー</button>' +
         '<span class="small" id="aiCopyFeedback" role="status" style="align-self:center"></span></div>' +
         '<details class="summary-preview"><summary>要約の内容を確認する</summary><pre id="aiSummaryPreview">' + esc(buildAiSummaryText()) + "</pre></details>" +
-        '<p class="note" style="margin-top:10px">貼る前に、気になる点や聞きたいことを1〜2行書き足すと、より具体的な返事がもらいやすくなります（例：「リバランスすべき？」「サイドFIREを早めるには？」）。</p></section>';
+        '<p class="note" style="margin-top:10px">貼る前に、気になる点や聞きたいことを1〜2行書き足すと、より具体的な返事がもらいやすくなります（例：「リバランスすべき？」「サイドFIREを早めるには？」）。</p></div></details></section>';
       html += "</div>";
       return html;
     }
@@ -1834,6 +1981,7 @@
     function assetsHTML() {
       var holdings = state.assets;
       var html = '<div class="stack">';
+      html += guardEditorHTML();
       html += formHTML();
       html += '<section class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px">' +
         "<h2 style=\"margin:0\">保有資産</h2>" +
@@ -1897,43 +2045,50 @@
       html += "</div>";
       return html;
     }
+    function targetAmountFor(c, total) {
+      if (state.targetAmounts && Number.isFinite(state.targetAmounts[c])) return state.targetAmounts[c];
+      var sum = ASSET_CLASSES.reduce(function(x,k){ return x + (Number(state.targets[k]) || 0); }, 0);
+      if (sum > 0 && total > 0) return Math.round(total * (Number(state.targets[c]) || 0) / sum);
+      return 0;
+    }
     function targetsHTML() {
       var holdings = state.assets;
+      var total = totalOf(holdings);
       var byClass = aggregate(holdings, "assetClass");
-      var curMap = {}; byClass.forEach(function(s){ curMap[s.name] = s.pct; });
-      var sum = ASSET_CLASSES.reduce(function(s,c){ return s + (Number(state.targets[c]) || 0); }, 0);
+      var curMap = {}; byClass.forEach(function(x){ curMap[x.name] = x; });
       var rows = ASSET_CLASSES.map(function(c, i) {
+        var cur = curMap[c] || { value: 0, pct: 0 };
         return '<div class="target-row">' +
           '<span class="target-label"><span class="dot" style="background:' + colorFor(c, i) + '"></span>' + esc(c) + "</span>" +
-          '<span class="target-current num">現在 ' + fmtPct(curMap[c] || 0) + "</span>" +
-          '<span class="target-input-wrap"><input class="target-input num" type="text" inputmode="decimal" data-target="' + esc(c) +
-            '" value="' + (state.targets[c] == null ? "" : state.targets[c]) + '" aria-label="目標配分 ' + esc(c) + '"><span class="target-unit">%</span></span>' +
+          '<span class="target-current num" style="flex:0 0 auto">現在 ' + fmtYen(cur.value) + "<br>(" + fmtPct(cur.pct) + ")</span>" +
+          '<span class="target-input-wrap"><input class="target-input num" type="text" inputmode="decimal" data-target-yen="' + esc(c) +
+            '" value="' + targetAmountFor(c, total) + '" aria-label="目標額 ' + esc(c) + '"><span class="target-unit">円</span></span>' +
         "</div>";
       }).join("");
-      return '<section class="card"><h2>目標配分とリバランス提案</h2>' + rows +
+      return '<section class="card"><h2>目標額（円）とリバランス提案</h2>' +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は％ではなく円額で入れられます（「2000万」も可）。％は補助表示です。</p>' + rows +
         '<p class="num" style="margin:12px 0 0;font-size:14px" id="targetSum">' + targetSumInner() + "</p>" +
         '<div id="rebalanceBox">' + rebalanceHTML() + "</div></section>";
     }
     function targetSumInner() {
-      var sum = ASSET_CLASSES.reduce(function(s,c){ return s + (Number(state.targets[c]) || 0); }, 0);
-      return "目標の合計：<b>" + fmtPct(sum) + "</b>" +
-        (Math.abs(sum - 100) > 0.05 ? ' <span class="dim">（100.0%でなくても、下の提案は比率に換算して計算します）</span>' : "");
+      var total = totalOf(state.assets);
+      var sumYen = ASSET_CLASSES.reduce(function(x,c){ return x + targetAmountFor(c, total); }, 0);
+      var pct = total > 0 ? sumYen / total * 100 : 0;
+      return "目標額の合計：<b>" + fmtYen(sumYen) + "</b>" +
+        (total > 0 ? ' <span class="dim">（総資産 ' + fmtYen(total) + " の " + fmtPct(pct) + "）</span>" : "");
     }
     function rebalanceHTML() {
       var holdings = state.assets;
-      if (holdings.length === 0) return '<p class="dim" style="font-size:14px;margin:10px 0 0">資産を登録すると、目標配分との差から買い増し・減らす目安を表示します。</p>';
+      if (holdings.length === 0) return '<p class="dim" style="font-size:14px;margin:10px 0 0">資産を登録すると、目標額との差から買い増し・減らす目安を表示します。</p>';
       var total = totalOf(holdings);
       var byClass = aggregate(holdings, "assetClass");
-      var curMap = {}; byClass.forEach(function(s){ curMap[s.name] = s.value; });
-      var sum = ASSET_CLASSES.reduce(function(s,c){ return s + (Number(state.targets[c]) || 0); }, 0);
-      if (sum <= 0) return '<p class="dim" style="font-size:14px;margin:10px 0 0">目標配分を入力すると提案を表示します。</p>';
+      var curMap = {}; byClass.forEach(function(x){ curMap[x.name] = x.value; });
       var rows = ASSET_CLASSES.map(function(c, i) {
-        var targetVal = total * (Number(state.targets[c]) || 0) / sum;
-        var diff = targetVal - (curMap[c] || 0);
+        var diff = targetAmountFor(c, total) - (curMap[c] || 0);
         return { name: c, idx: i, diff: diff };
       }).filter(function(r){ return Math.abs(r.diff) >= 10000; })
         .sort(function(a,b){ return Math.abs(b.diff) - Math.abs(a.diff); });
-      if (rows.length === 0) return '<p style="font-size:14px;margin:10px 0 0">現在の配分は目標にほぼ沿っています（差が10,000円未満のクラスだけです）。</p>';
+      if (rows.length === 0) return '<p style="font-size:14px;margin:10px 0 0">現在の配分は目標額にほぼ沿っています（差が10,000円未満のクラスだけです）。</p>';
       return '<ul class="slice-list" style="margin-top:8px">' + rows.map(function(r) {
         var buy = r.diff > 0;
         return "<li><div class=\"slice-head\">" +
@@ -1942,7 +2097,7 @@
           '<span class="pill" style="background:' + (buy ? "var(--green-soft)" : "var(--pink-soft)") + ";color:" + (buy ? "var(--green)" : "var(--danger)") + '">' + (buy ? "買い増し目安" : "減らす目安") + "</span>" +
           '<span class="slice-val num">' + fmtYen(Math.abs(r.diff)) + "</span></div></li>";
       }).join("") + "</ul>" +
-      '<p class="note" style="margin-top:10px">総資産は変えずに目標比率へ寄せる場合の金額です。実際の売買判断は手数料・税金も含めてご検討ください。</p>';
+      '<p class="note" style="margin-top:10px">目標額との単純な差です。実際の売買判断は手数料・税金も含めてご検討ください。</p>';
     }
     function refreshMixEstimate() {
       if (!formState || !formState.mode) return;
@@ -2474,6 +2629,8 @@
           return { totalJpy: s.totalJpy, breakdown: s.breakdown, recordedAt: s.recordedAt };
         }),
         targets: state.targets,
+        targetAmounts: state.targetAmounts || {},
+        guard: state.guard,
         fire: state.fire
       };
       var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -2560,7 +2717,12 @@
         });
       }
       var fireObj = findImportedObject(parsed, ["fire","fireSettings","fireConfig"]) || findImportedObject(parsed, ["settings"]);
-      state = { assets: assets, snapshots: snaps, targets: targets, fire: sanitizeFire(fireObj) };
+      var guardObj = findImportedObject(parsed, ["guard"]);
+      var taObj = findImportedObject(parsed, ["targetAmounts"]);
+      state = { assets: assets, snapshots: snaps, targets: targets,
+                targetAmounts: sanitizeTargetAmounts(taObj),
+                guard: guardObj ? sanitizeGuard(guardObj) : (state && state.guard ? state.guard : defaultGuard()),
+                fire: sanitizeFire(fireObj) };
       // A deliberate import replaces the stored data on purpose, so it
       // is the one action allowed to lift the recovery save-block. The
       // unreadable original bytes stay preserved under the recovery
@@ -2633,17 +2795,59 @@
       }
       bindMix();
       bindCurMix();
-      // Target inputs: commit on change (blur/Enter) — typed text is kept
-      // untouched while editing; only the rebalance box re-renders.
-      document.querySelectorAll("[data-target]").forEach(function(inp) {
+      // Breakdown switch （資産クラス別／通貨別／分野別）
+      document.querySelectorAll("[data-breakdown]").forEach(function(btn) {
+        btn.addEventListener("click", function() { breakdownMode = btn.getAttribute("data-breakdown"); render(); });
+      });
+      // 円の守り枠 editor: save on every input, never re-render the
+      // fields being typed in; only the summary line + feedback update.
+      var guardSaved = function() {
+        var ok = saveState("✓ 保存しました。概要タブに反映されています");
+        var fb = document.getElementById("guardFeedback");
+        if (fb) fb.textContent = ok ? "✓ 保存しました。概要タブに反映されています" : "保存できませんでした";
+        var sumEl = document.getElementById("guardSummary");
+        if (sumEl) {
+          var t = guardTotals();
+          sumEl.innerHTML = "守り枠 合計 <b>" + fmtYen(t.total) + "</b> ／ " + esc(state.guard.downName || "頭金枠") +
+            " <b>" + fmtYen(t.down) + "</b>（目標 " + fmtYen(t.downTarget) + "）／ 自由枠 <b>" + fmtYen(t.free) + "</b>";
+        }
+      };
+      document.querySelectorAll("[data-guard-field]").forEach(function(inp) {
+        var commit = function() {
+          var id = inp.getAttribute("data-id");
+          var field = inp.getAttribute("data-guard-field");
+          var it = (state.guard.items || []).find(function(x){ return x.id === id; });
+          if (!it) return;
+          if (field === "name") it.name = inp.value;
+          else if (field === "inCash" || field === "inDown") it[field] = inp.checked;
+          else { var v = parseAmount(inp.value); if (v === null) return; it[field] = v; }
+          guardSaved();
+        };
+        inp.addEventListener("input", commit);
+        inp.addEventListener("change", commit);
+      });
+      document.querySelectorAll("[data-guard-setting]").forEach(function(inp) {
+        var commitS = function() {
+          var key = inp.getAttribute("data-guard-setting");
+          if (key === "downName") state.guard.downName = inp.value;
+          else { var v = parseAmount(inp.value); if (v === null) return; state.guard[key] = v; }
+          guardSaved();
+        };
+        inp.addEventListener("input", commitS);
+        inp.addEventListener("change", commitS);
+      });
+      // Target amounts in yen (primary). The legacy % targets are kept
+      // in sync for advice/AI-summary compatibility.
+      document.querySelectorAll("[data-target-yen]").forEach(function(inp) {
         var commitTarget = function() {
-          var cls = inp.getAttribute("data-target");
-          var v = parseDecimal(inp.value);
+          var cls = inp.getAttribute("data-target-yen");
+          var v = parseAmount(inp.value);
           if (v === null) return;
-          state.targets[cls] = Math.min(100, Math.max(0, v));
-          saveState();
-          // Update only the sum + rebalance blocks; the inputs themselves
-          // are never re-created, so a value can never land in another row.
+          if (!state.targetAmounts) state.targetAmounts = {};
+          state.targetAmounts[cls] = v;
+          var total = totalOf(state.assets);
+          if (total > 0) state.targets[cls] = Math.round(v / total * 1000) / 10;
+          saveState("✓ 保存しました");
           var sumEl = document.getElementById("targetSum");
           if (sumEl) sumEl.innerHTML = targetSumInner();
           var box = document.getElementById("rebalanceBox");
@@ -2816,6 +3020,14 @@
       else if (action === "delete-snapshot") {
         state.snapshots = state.snapshots.filter(function(x){ return x.id !== id; });
         formState = null; saveState(); render();
+      }
+      else if (action === "add-guard") {
+        state.guard.items.push({ id: newId(), name: "新しい項目", current: 0, target: 0, inCash: false, inDown: false });
+        saveState("✓ 保存しました"); render();
+      }
+      else if (action === "delete-guard") {
+        state.guard.items = state.guard.items.filter(function(x){ return x.id !== id; });
+        saveState("✓ 保存しました"); render();
       }
       else if (action === "copy-ai-summary") copyAiSummary();
       else if (action === "export-json") exportJSON();
