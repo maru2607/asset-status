@@ -285,7 +285,7 @@
       .cmp-amt { margin: 3px 0 0 18px; font-size: 13.5px; color: var(--dim); line-height: 1.6; }
       .cmp-amt b { color: var(--text); }
       .cmp-bars { margin: 8px 0 0 18px; display: grid; gap: 5px; }
-      .cmp-bar-line { display: grid; grid-template-columns: 2.4em 1fr; gap: 8px; align-items: center; }
+      .cmp-bar-line { display: grid; grid-template-columns: 3.2em 1fr; gap: 8px; align-items: center; }
       .cmp-bar-label { font-size: 12px; color: var(--dim); text-align: right; white-space: nowrap; }
       .cmp-bar-track { height: 14px; background: var(--surface-2); border-radius: 7px; overflow: hidden; }
       .cmp-bar-fill { height: 100%; border-radius: 7px; }
@@ -3057,16 +3057,16 @@
       var r = simResult();
       var res = r.result;
       var down = res.loss >= 0;
-      var maxBefore = Math.max.apply(null, res.byClass.map(function(c){ return c.before; }).concat([1]));
+      var isFx = simState.mode === "fx";
+      var afterLabel = isFx ? "変動後" : "暴落後";
       var html = '<p class="small" style="font-weight:700;color:var(--dim);margin:0">' + esc(r.label) + " の場合</p>" +
         '<div class="sim-compare">' +
           '<div><p class="small dim" style="margin:0 0 2px">現在</p><p class="amt num" style="margin:0">' + fmtYen(res.before) + "</p></div>" +
           '<div class="sim-arrow">→</div>' +
-          '<div><p class="small dim" style="margin:0 0 2px">シミュレーション後</p><p class="amt num" style="margin:0;color:' + (down ? "var(--danger)" : "var(--green)") + '">' + fmtYen(res.after) + "</p></div>" +
+          '<div><p class="small dim" style="margin:0 0 2px">' + afterLabel + '</p><p class="amt num" style="margin:0;color:' + (down ? "var(--danger)" : "var(--green)") + '">' + fmtYen(res.after) + "</p></div>" +
         "</div>" +
         '<p class="num" style="margin:4px 0 0;font-size:15px;font-weight:700;color:' + (down ? "var(--danger)" : "var(--green)") + '">' +
           (down ? "−" : "+") + fmtYen(Math.abs(res.loss)) + "（" + (down ? "−" : "+") + Math.abs(res.lossPct).toFixed(1) + "%）</p>";
-      var isFx = simState.mode === "fx";
       var rows = (isFx ? fxByCurrency(state.assets) : res.byClass).map(function(c, i) {
         return { name: c.name, before: c.before, after: c.after, lossPct: c.lossPct, idx: i };
       }).sort(function(a, b) {
@@ -3077,8 +3077,7 @@
       html += '<p class="small" style="font-weight:700;color:var(--dim);margin:16px 0 0">' +
         (isFx ? "通貨別の影響" : "クラス別の影響") + "（影響の大きい順）</p>" +
         '<div style="margin-top:6px">' + rows.map(function(c) {
-        var wB = c.before / rowMax * 100, wA = c.after / rowMax * 100;
-        if (c.before > 0 && wB < 1.2) wB = 1.2;
+        var wA = c.after / rowMax * 100;
         if (c.after > 0 && wA < 1.2) wA = 1.2;
         var diff = c.after - c.before;
         var diffColor = diff < 0 ? "var(--danger)" : diff > 0 ? "var(--green)" : "var(--dim)";
@@ -3087,14 +3086,13 @@
         return '<div class="cmp-row"><div class="cmp-head">' +
           '<span class="dot" style="background:' + color + '"></span><span class="cmp-name">' + esc(c.name) + "</span>" +
           '<span class="cmp-pct num" style="color:' + diffColor + '">' + pctText + "</span></div>" +
-          '<p class="cmp-amt num">現在 ' + fmtYen(c.before) + " → 後 <b>" + fmtYen(c.after) + "</b>" +
+          '<p class="cmp-amt num">現在 ' + fmtYen(c.before) + " → " + afterLabel + " <b>" + fmtYen(c.after) + "</b>" +
           '　<span style="color:' + diffColor + ';font-weight:700">増減 ' + (diff > 0 ? "+" : diff < 0 ? "−" : "") + fmtYen(Math.abs(diff)) + "</span></p>" +
           '<div class="cmp-bars">' +
-          '<div class="cmp-bar-line"><span class="cmp-bar-label">現在</span><div class="cmp-bar-track"><div class="cmp-bar-fill" style="background:' + color + ";opacity:0.35;width:" + wB.toFixed(1) + '%"></div></div></div>' +
-          '<div class="cmp-bar-line"><span class="cmp-bar-label">後</span><div class="cmp-bar-track"><div class="cmp-bar-fill" style="background:' + color + ";width:" + wA.toFixed(1) + '%"></div></div></div>' +
+          '<div class="cmp-bar-line"><span class="cmp-bar-label">' + afterLabel + '</span><div class="cmp-bar-track"><div class="cmp-bar-fill" style="background:' + color + ";width:" + wA.toFixed(1) + '%"></div></div></div>' +
           "</div></div>";
       }).join("") + "</div>";
-      html += '<p class="note" style="margin-top:12px">薄い棒＝現在、濃い棒＝シミュレーション後。長さは' + (isFx ? "通貨区分" : "クラス") + '間で同じ物差し。</p>' +
+      html += '<p class="note" style="margin-top:12px">棒＝' + afterLabel + 'の金額。長さは' + (isFx ? "通貨区分" : "クラス") + '間で同じ物差し。</p>' +
         (isFx ? '<p class="note" style="margin-top:6px">通貨別金額は実質エクスポージャーで按分。ユーロ・英ポンド・スイスフラン・ゴールド（ヘッジなし）・暗号資産・その他もドル円と同じ変動率前提。円部分とヘッジありゴールドは不変。</p>' : "");
       box.innerHTML = html;
     }
