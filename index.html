@@ -370,8 +370,8 @@
       "テクノロジー":"#527ca3","通信":"#5fa39a","ヘルスケア":"#74a95e","金融":"#7d9fc4",
       "消費財":"#d98a94","資本財":"#8496ab","エネルギー":"#df9c4a","素材":"#b08d63",
       "公益事業":"#a8c69f","分散":"#9aa7b1",
-      "JPY":"#7ba05b","USD":"#527ca3","EUR":"#8d84b8","GBP":"#c08d4e","AUD":"#5fa39a",
-      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8",
+      "JPY":"#7ba05b","USD":"#527ca3","EUR":"#8d84b8","GBP":"#c08d4e","CHF":"#b56a7a","AUD":"#5fa39a",
+      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a",
       "円（JPY）":"#7ba05b","米ドル（USD）":"#527ca3","ユーロ（EUR）":"#8d84b8"
     };
     var PALETTE = ["#527ca3","#7ba05b","#d98a94","#8fb0d1","#c9a36a","#a8c69f","#df9c4a","#5fa39a","#8496ab","#b08d63","#8d84b8","#aeb4ba"];
@@ -612,10 +612,10 @@
     // どの通貨へさらされているか。初期値は商品名・種類からの推定で、
     // 資産ごとに currencyWeights を保存すればそちらが優先される。
     // ------------------------------------------------------------------
-    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","その他"];
-    var CUR_EXP_WORLD = {"USD":64,"EUR":8,"JPY":5,"その他":23};
+    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","その他"];
+    var CUR_EXP_WORLD = {"USD":64,"EUR":8,"JPY":5,"GBP":3,"CHF":2,"その他":18};
     var CUR_EXP_DEVELOPED = {"USD":75,"EUR":10,"その他":15};
-    var CUR_EXP_EUROPE = {"EUR":45,"その他":55};
+    var CUR_EXP_EUROPE = {"EUR":45,"GBP":24,"CHF":15,"その他":16};
     function estimateCurrencyExposure(name, cls) {
       var n = String(name || "").toUpperCase().replace(/\s+/g, "");
       var raw = String(name || "");
@@ -1451,12 +1451,14 @@
     // listed (even at ¥0) so the split is readable at a glance.
     function currencyDisplaySlices(holdings) {
       var total = totalOf(holdings);
-      var buckets = { JPY: 0, USD: 0, EUR: 0, OTHER: 0 };
+      var buckets = { JPY: 0, USD: 0, EUR: 0, GBP: 0, CHF: 0, OTHER: 0 };
       holdings.forEach(function(h) {
         var exp = effectiveCurrencyExposure(h);
         buckets.JPY += h.valueJpy * (exp.JPY || 0) / 100;
         buckets.USD += h.valueJpy * (exp.USD || 0) / 100;
         buckets.EUR += h.valueJpy * (exp.EUR || 0) / 100;
+        buckets.GBP += h.valueJpy * (exp.GBP || 0) / 100;
+        buckets.CHF += h.valueJpy * (exp.CHF || 0) / 100;
         buckets.OTHER += h.valueJpy * (exp["その他"] || 0) / 100;
       });
       function pct(v) { return total > 0 ? v / total * 100 : 0; }
@@ -1464,6 +1466,8 @@
         { name: "円（JPY）", value: buckets.JPY, pct: pct(buckets.JPY) },
         { name: "米ドル（USD）", value: buckets.USD, pct: pct(buckets.USD) },
         { name: "ユーロ（EUR）", value: buckets.EUR, pct: pct(buckets.EUR) },
+        { name: "英ポンド（GBP）", value: buckets.GBP, pct: pct(buckets.GBP) },
+        { name: "スイスフラン（CHF）", value: buckets.CHF, pct: pct(buckets.CHF) },
         { name: "その他", value: buckets.OTHER, pct: pct(buckets.OTHER) }
       ];
     }
@@ -1472,7 +1476,7 @@
       return '<section class="card"><h2>通貨別の割合（実質エクスポージャー・円換算）</h2><div class="donut-flex">' +
         donutSVG(slices, 168, fmtYen(total), "総資産") +
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
-        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・その他約23%（2026年11月末の指数構成）、全米株式や為替ヘッジなしのゴールドは米ドル100%、VGK等の欧州株はユーロ約45%・その他約55%（英ポンド・スイスフラン等）、為替ヘッジありは円100%）。内訳は「資産」タブの編集画面で変更できます。GBP・CHFなどは「その他」にまとめています。</p></section>';
+        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・その他約23%（2026年11月末の指数構成）、全米株式や為替ヘッジなしのゴールドは米ドル100%、VGK等の欧州株はユーロ約45%・英ポンド約24%・スイスフラン約15%・その他約16%、為替ヘッジありは円100%）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフランは分けて表示しています。</p></section>';
     }
 
     // ------------------------------------------------------------------
@@ -1540,7 +1544,7 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。GBP・CHFなどは「その他」にまとめています。</p></details>';
+          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフランは分けて表示しています。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
