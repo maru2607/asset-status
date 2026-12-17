@@ -449,11 +449,11 @@
       });
       return out;
     }
-    // 資産クラス別の想定リターン初期値（年%）。現金・国債など増えにくい
+    // クラス別 FIRE計算用リターン（保守的）の初期値（年%）。現金・国債など増えにくい
     // 資産に株式と同じリターンをかけないための前提で、画面で変更できる。
     var DEFAULT_CLASS_RETURNS = {"株式":5.0,"年金":5.0,"債券":2.0,"国債":1.5,"現金":0.5,"コモディティ":2.0,"暗号資産":0.0,"不動産":3.0,"その他":3.0};
-    // 期待リターン（長期平均の目安）のクラス別初期値（年%）。FIRE計算の
-    // 保守的な計画前提（上のクラス別想定リターン）とは別枠で、全資産の
+    // 期待値リターン（長期平均の目安）のクラス別初期値（年%）。FIRE計算用
+    // リターン（保守的）とは別枠で、FIRE計算には使わず、全資産の
     // 平均リターン目標（初期値 年5.0%）に届いているかの注意喚起に使う。
     var DEFAULT_EXPECTED_RETURNS = {"株式":7.0,"年金":7.0,"債券":2.0,"国債":1.5,"現金":0.5,"コモディティ":2.0,"暗号資産":0.0,"不動産":3.0,"その他":3.0};
     var DEFAULT_EXPECTED_TARGET_PCT = 5.0;
@@ -2122,9 +2122,9 @@
     function signedPoint(v) { return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "ポイント"; }
 
     // ----------------------------------------------------------------
-    // 全資産の平均リターン目標（期待値ベースの注意喚起）
-    // FIRE計算の保守的な計画前提（クラス別想定リターン、株式5.0%など）
-    // とは別枠で、長期平均の目安としての期待リターン（株式7.0%など）で
+    // 平均5%目標の確認用（期待値の注意喚起）
+    // FIRE計算用リターン（保守的、株式5.0%など）とは別枠でFIRE計算には
+    // 使わず、長期平均の目安としての期待値リターン（株式7.0%など）で
     // 現在配分の加重平均を出し、目標（初期値 年5.0%）との差と、
     // 積立・余剰資金の振り分けでどう近づくかを示す。
     // ----------------------------------------------------------------
@@ -2152,7 +2152,7 @@
       if (restRet !== null && er["株式"] > restRet) {
         requiredEquityShare = (targetPct - restRet) / (er["株式"] - restRet) * 100;
       }
-      // 月積立（株式に加算）を続けた場合の概算。値上がりは期待リターン前提。
+      // 月積立（株式に加算）を続けた場合の概算。値上がりは期待値リターン前提。
       var monthly = Math.max(0, Number(f.monthlySaving) || 0);
       function project(years, bal0) {
         var b = Object.assign({}, bal0);
@@ -2171,11 +2171,11 @@
       };
     }
     function expectedReturnAdviceText(info) {
-      var head = "現在の配分の期待リターンは年約 " + fmtPct(info.currentPct) +
-        "（期待値ベース。計画前提とは別枠）";
+      var head = "現在の配分の期待値リターンは年約 " + fmtPct(info.currentPct) +
+        "（平均5%目標の確認用。FIRE計算には不使用）";
       if (info.currentPct >= info.targetPct) {
-        return head + "で、全資産の平均リターン目標 " + fmtPct(info.targetPct) +
-          " に届いています。ただし期待リターンは長期平均の目安で、暴落年はマイナスになります。";
+        return head + "で、平均リターン目標 " + fmtPct(info.targetPct) +
+          " に届いています。ただし期待値は長期平均の目安で、暴落年はマイナスになります。";
       }
       var parts = [head + "で、目標 " + fmtPct(info.targetPct) + " まであと約 " +
         Math.abs(info.gapPct).toFixed(1) + "ポイント。"];
@@ -2189,11 +2189,11 @@
         parts.push("今の前提では株式100%でも目標 " + fmtPct(info.targetPct) + " に届きません。");
       }
       if (info.monthlySaving > 0) {
-        parts.push("月 " + fmtYen(info.monthlySaving) + " の積立（株式に加算）継続で、期待リターンは5年後に年約 " +
+        parts.push("月 " + fmtYen(info.monthlySaving) + " の積立（株式に加算）継続で、期待値リターンは5年後に年約 " +
           fmtPct(info.proj5.pct) + "、10年後に年約 " + fmtPct(info.proj10.pct) + " まで上がる概算" +
           (info.proj10Surplus ? "（余剰資金も株式なら10年後に年約 " + fmtPct(info.proj10Surplus.pct) + "）" : "") + "。");
       }
-      parts.push("急がず積立と余剰資金の振り分けで近づきます。期待リターンは長期平均の目安で、暴落年はマイナスになります。");
+      parts.push("急がず積立と余剰資金の振り分けで近づきます。期待値は長期平均の目安で、暴落年はマイナスになります。");
       return parts.join("");
     }
 
@@ -2303,7 +2303,7 @@
         warn.push("暗号資産が全体の " + fmtPct(cryptoPct) + "（" + fmtYen(valOf["暗号資産"] || 0) + "）と1割以上。値動きが大きいため、比率が膨らんでいないか定期的に見直しを。");
       }
 
-      // --- 全資産の平均リターン目標（期待値ベース） ---
+      // --- 平均5%目標の確認用（期待値） ---
       var expInfo = expectedReturnInfo();
       if (expInfo) {
         if (expInfo.currentPct >= expInfo.targetPct) good.push(expectedReturnAdviceText(expInfo));
@@ -2316,7 +2316,7 @@
         if (fireRes.reachAgeSide !== null && fireRes.progressSide >= 50) {
           good.push("サイドFIREは進捗 " + fmtPct(fireRes.progressSide) + "（必要資産 " + fmtYen(fireRes.targetSide) + " に対して現在 " + fmtYen(total) + "）で、" + fireRes.reachAgeSide + "歳到達見込み。折り返しを過ぎています。");
         } else if (fireRes.reachAgeFull !== null) {
-          good.push("今の積立（月 " + fmtYen(f.monthlySaving) + "・現在の配分での加重平均リターン年 " + fmtPct(fireRes.weightedReturnPct) + "）継続で、完全FIREは " + fireRes.reachAgeFull + "歳・サイドFIREは " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳" : "到達見込みなし") + " 見込み（進捗：完全 " + fmtPct(fireRes.progressFull) + "／サイド " + fmtPct(fireRes.progressSide) + "）。");
+          good.push("今の積立（月 " + fmtYen(f.monthlySaving) + "・FIRE計算用の加重平均 年 " + fmtPct(fireRes.weightedReturnPct) + "）継続で、完全FIREは " + fireRes.reachAgeFull + "歳・サイドFIREは " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳" : "到達見込みなし") + " 見込み（進捗：完全 " + fmtPct(fireRes.progressFull) + "／サイド " + fmtPct(fireRes.progressSide) + "）。");
         }
         if (fireRes.reachAgeFull === null) {
           warn.push("完全FIREは " + fireRes.longevityAge + "歳までに到達しない見込み（必要資産 " + fmtYen(fireRes.targetFull) + " に対して現在 " + fmtYen(total) + "・進捗 " + fmtPct(fireRes.progressFull) + "）。年間支出 " + fmtYen(f.annualSpending) + " の見直し・積立額・パート収入（サイドFIRE）の活用が効きます。");
@@ -2339,7 +2339,7 @@
       var adv = buildAdvice(byClass, byCurrency, mix, fireRes, total);
       return '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--green)"></span>良い点</p>' + adviceListHTML(adv.good, "good") + "</div>" +
         '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--amber)"></span>気になる点</p>' + adviceListHTML(adv.warn, "warn") + "</div>" +
-        '<p class="note divider-note">AIではなく、決まった基準（目標配分との差±5ポイント、余剰資金比率、米ドル60%以上で注意・80%以上で強い警告、単一分野40%以上、平均リターン目標との差など）によるルールベースの目安です。分野・実質通貨は推定値ベースで、実際の構成とずれることがあります。見直しのきっかけとしてご覧ください。</p>';
+        '<p class="note divider-note">AIではなく、決まった基準（目標配分との差±5ポイント、余剰資金比率、米ドル60%以上で注意・80%以上で強い警告、単一分野40%以上、平均5%目標（期待値）との差など）によるルールベースの目安です。分野・実質通貨は推定値ベースで、実際の構成とずれることがあります。見直しのきっかけとしてご覧ください。</p>';
     }
 
     // ----------------------------------------------------------------
@@ -2422,12 +2422,12 @@
       L.push("・現在の年齢：" + f.currentAge + "歳／想定寿命：" + fireLongevityAge(f) + "歳まで持つ前提");
       var crAi = fireClassReturns(f);
       L.push("・毎月の積立：" + yenText(f.monthlySaving) + "（株式に加算）／インフレ率：年 " + fmtPct(f.inflationPct));
-      L.push("・クラス別想定リターン（計画前提）：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(crAi[c]); }).join("・") + (fireRes ? "（現在配分の加重平均 年" + fmtPct(fireRes.weightedReturnPct) + "）" : ""));
+      L.push("・クラス別 FIRE計算用リターン（保守的）：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(crAi[c]); }).join("・") + (fireRes ? "（FIRE計算用の加重平均 年" + fmtPct(fireRes.weightedReturnPct) + "）" : ""));
       var expAi = expectedReturnInfo();
       if (expAi) {
-        L.push("■ 全資産の平均リターン目標（期待値ベース）");
-        L.push("・期待リターン前提：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(expAi.returns[c]); }).join("・"));
-        L.push("・現在配分の期待リターン：年約 " + fmtPct(expAi.currentPct) + "／目標 " + fmtPct(expAi.targetPct) +
+        L.push("■ 平均5%目標の確認用（期待値）");
+        L.push("・クラス別期待値リターン：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(expAi.returns[c]); }).join("・"));
+        L.push("・現在配分の期待値リターン（加重平均）：年約 " + fmtPct(expAi.currentPct) + "／目標 " + fmtPct(expAi.targetPct) +
           (expAi.gapPct > 0 ? "／あと約 " + Math.abs(expAi.gapPct).toFixed(1) + "ポイント" : "／目標に到達"));
         if (expAi.gapPct > 0 && expAi.surplus > 0) {
           L.push("・余剰資金 " + yenText(expAi.surplus) + " を全額株式に回した場合：年約 " + fmtPct(expAi.surplusPct));
@@ -2436,9 +2436,9 @@
           L.push("・必要な株式比率の目安：約 " + fmtPct(Math.max(0, expAi.requiredEquityShare)) + "（現在約 " + fmtPct(expAi.equityShare) + "、株式以外の構成比は維持）");
         }
         if (expAi.monthlySaving > 0) {
-          L.push("・月 " + yenText(expAi.monthlySaving) + " の積立継続時の期待リターン概算：5年後 年約 " + fmtPct(expAi.proj5.pct) + "／10年後 年約 " + fmtPct(expAi.proj10.pct));
+          L.push("・月 " + yenText(expAi.monthlySaving) + " の積立継続時の期待値リターン概算：5年後 年約 " + fmtPct(expAi.proj5.pct) + "／10年後 年約 " + fmtPct(expAi.proj10.pct));
         }
-        L.push("※期待リターンは長期平均の目安で毎年一定ではなく、暴落年はマイナス。計画前提（保守的）とは別枠です。");
+        L.push("※期待値は長期平均の目安で毎年一定ではなく、暴落年はマイナス。FIRE計算には使わず、計算はFIRE計算用リターン（保守的）で行います。");
       }
       if (f.annualSpending > 0) {
         L.push("・年間支出：" + yenText(f.annualSpending) + "／取り崩し率（参考）：" + fmtPct(f.withdrawalRatePct));
@@ -3117,27 +3117,27 @@
     function fireWeightedReturnText() {
       var bal = fireClassBalances(state.assets, totalOf(state.assets));
       var cr = fireClassReturns(state.fire);
-      return "現在の配分での加重平均リターン：年 " + fmtPct(fireWeightedReturnPct(bal, cr)) +
+      return "FIRE計算用の加重平均：年 " + fmtPct(fireWeightedReturnPct(bal, cr)) +
         "（クラス別残高で計算。現金・国債のリターンが低いため、株式だけの前提より到達は遅め）";
     }
     function expectedReturnStatusText() {
       var info = expectedReturnInfo();
-      if (!info) return "資産を登録すると、期待リターンと目標との差が表示されます。";
+      if (!info) return "資産を登録すると、期待値リターンと平均5%目標との差が表示されます。";
       return expectedReturnAdviceText(info);
     }
     function fireHTML() {
       var f = state.fire;
       var yen = function(v){ return v ? String(v) : ""; };
       var html = '<div class="stack"><section class="card"><h2>FIREシミュレーションの条件</h2>' +
-        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。リターンはクラス別に毎年一定の単純計算（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
+        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。計算には下のFIRE計算用リターン（保守的）をクラス別に毎年一定で使う単純計算です（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値100歳。この年齢まで資産が持つことを必要資産・到達年齢・進捗の基準にします。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」のような表記でも入力できます。") +
-        '<div class="field"><span class="flabel">クラス別想定リターン（年 %）</span>' +
+        '<div class="field"><span class="flabel">クラス別 FIRE計算用リターン（保守的・年 %）</span>' +
           '<span class="hint" id="fireWeightedReturn">' + fireWeightedReturnText() + '</span>' +
           ASSET_CLASSES.map(function(c) {
             return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="min-width:92px;font-size:14px">' + esc(c) + '</span>' +
-              '<input class="input num" type="text" inputmode="decimal" data-fire-return="' + esc(c) + '" value="' + esc(String(fireClassReturns(f)[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の想定リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
+              '<input class="input num" type="text" inputmode="decimal" data-fire-return="' + esc(c) + '" value="' + esc(String(fireClassReturns(f)[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'のFIRE計算用リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
           }).join("") +
           '<span class="hint">初期値：株式5.0%・年金5.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。</span></div>' +
         fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後の1年の生活費（税・社保除く）。入れると計算が始まります。") +
@@ -3148,16 +3148,16 @@
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
         (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : "") +
       "</section>";
-      // --- 全資産の平均リターン目標（期待値ベース、計画前提とは別枠） ---
+      // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
-      html += '<section class="card"><h2>全資産の平均リターン目標（期待値）</h2>' +
-        '<p class="note" style="margin:0 0 12px">FIRE計算の計画前提（株式5.0%など）とは別枠。期待リターン（株式7.0%など）で現在配分の加重平均を出し、目標到達を確認する注意喚起です。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。概要のアドバイスにも表示されます。</p>' +
+      html += '<section class="card"><h2>平均5%目標の確認用（期待値）</h2>' +
+        '<p class="note" style="margin:0 0 12px">期待値（株式7.0%など）で現在配分の加重平均を出し、平均5%目標に届くかを見る注意喚起。FIRE計算には使わず、計算は上のFIRE計算用リターン（保守的・株式5.0%など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
         '<p class="note" style="margin:0 0 14px" id="expectedReturnStatus">' + esc(expectedReturnStatusText()) + "</p>" +
-        fireFieldHTML("平均リターン目標（年 %）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
-        '<div class="field"><span class="flabel">クラス別期待リターン（年 %）</span>' +
+        fireFieldHTML("平均リターン目標（年 %・初期値5.0%）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
+        '<div class="field"><span class="flabel">クラス別期待値リターン（年 %）</span>' +
           ASSET_CLASSES.map(function(c) {
             return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="min-width:92px;font-size:14px">' + esc(c) + '</span>' +
-              '<input class="input num" type="text" inputmode="decimal" data-expected-return="' + esc(c) + '" value="' + esc(String(expNorm.expectedReturns[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の期待リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
+              '<input class="input num" type="text" inputmode="decimal" data-expected-return="' + esc(c) + '" value="' + esc(String(expNorm.expectedReturns[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の期待値リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
           }).join("") +
           '<span class="hint">初期値：株式7.0%・年金7.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。FIRE計算には影響しません。</span></div>' +
       "</section>";
