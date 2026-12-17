@@ -474,16 +474,20 @@
     // クラス別 FIRE計算用リターン（保守的）の初期値（年%）。現金・国債など増えにくい
     // 資産に株式と同じリターンをかけないための前提で、画面で変更できる。
     var DEFAULT_CLASS_RETURNS = {"株式":5.0,"年金":5.0,"債券":2.0,"国債":1.5,"現金":0.5,"コモディティ":2.0,"暗号資産":0.0,"不動産":3.0,"その他":3.0};
-    // 期待値リターン（長期平均の目安）のクラス別初期値（年%）。FIRE計算用
+    // 期待リターン（長期平均の目安）のクラス別初期値（年%）。FIRE計算用
     // リターン（保守的）とは別枠で、FIRE計算には使わず、全資産の
     // 平均リターン目標（初期値 年5.0%）に届いているかの注意喚起に使う。
     var DEFAULT_EXPECTED_RETURNS = {"株式":7.0,"年金":7.0,"債券":2.0,"国債":1.5,"現金":0.5,"コモディティ":2.0,"暗号資産":0.0,"不動産":3.0,"その他":3.0};
     var DEFAULT_EXPECTED_TARGET_PCT = 5.0;
+    var DEFAULT_EXPECTED_FLOOR_PCT = 4.0;
+    var DEFAULT_SIDE_FIRE_TARGET_AGE = 45;
     var DEFAULT_FIRE = {
       currentAge: 32, monthlySaving: 210000, annualReturnPct: 5,
       classReturns: Object.assign({}, DEFAULT_CLASS_RETURNS),
       expectedReturns: Object.assign({}, DEFAULT_EXPECTED_RETURNS),
       expectedTargetPct: DEFAULT_EXPECTED_TARGET_PCT,
+      expectedFloorPct: DEFAULT_EXPECTED_FLOOR_PCT,
+      sideFireTargetAge: DEFAULT_SIDE_FIRE_TARGET_AGE,
       annualSpending: 0, sideIncome: 0, sideIncomeEndAge: 60, withdrawalRatePct: 4,
       inflationPct: 0, crashEnabled: false, crashDropPct: 30,
       taxEnabled: true, sideBurdenRatePct: 20,
@@ -1008,6 +1012,8 @@
       });
       s.expectedReturns = er;
       s.expectedTargetPct = clampRange(s.expectedTargetPct, -20, 30, DEFAULT_EXPECTED_TARGET_PCT);
+      s.expectedFloorPct = Math.min(s.expectedTargetPct, clampRange(s.expectedFloorPct, -20, 30, DEFAULT_EXPECTED_FLOOR_PCT));
+      s.sideFireTargetAge = Math.round(clampRange(s.sideFireTargetAge, 0, 100, DEFAULT_SIDE_FIRE_TARGET_AGE));
       s.sideBurdenRatePct = clampRange(s.sideBurdenRatePct, 0, 100, 20);
       s.nisaPct = clampRange(s.nisaPct, 0, 100, 50);
       s.gainSharePct = clampRange(s.gainSharePct, 0, 100, 50);
@@ -1502,7 +1508,7 @@
     function sanitizeFire(f) {
       var out = defaultFire();
       if (f && typeof f === "object") {
-        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","sideIncomeEndAge","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","burdenReductionAge","burdenReductionAnnual","longevityAge","pensionAnnual","pensionStartAge","pensionBaseAge","pensionEarlyRatePct","pensionLateRatePct","pensionInflationDeductionPct","sensSpendingDelta","sensSavingDelta","sensInflationPct","sensBadInflationDeltaPct","sensSideEndAge"].forEach(function(k) {
+        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","sideIncomeEndAge","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","burdenReductionAge","burdenReductionAnnual","longevityAge","pensionAnnual","pensionStartAge","pensionBaseAge","pensionEarlyRatePct","pensionLateRatePct","pensionInflationDeductionPct","expectedFloorPct","sideFireTargetAge","sensSpendingDelta","sensSavingDelta","sensInflationPct","sensBadInflationDeltaPct","sensSideEndAge"].forEach(function(k) {
           var v = Number(f[k]); if (Number.isFinite(v)) out[k] = v;
         });
         if (f.classReturns && typeof f.classReturns === "object") {
@@ -2139,7 +2145,7 @@
       html += '<div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">';
       if (fireRes) {
         html += '<p class="num" style="margin:0;font-size:15px"><b>FIREまで</b>　サイドFIRE ' +
-          (fireRes.yearsSide !== null ? "あと" + fireRes.yearsSide + "年（" + fireRes.reachAgeSide + "歳）" : "到達時期は未定") +
+          (fireRes.yearsSide !== null ? "あと" + fireRes.yearsSide + "年（" + fireRes.reachAgeSide + "歳、" + sideFireTargetText(fireRes.reachAgeSide, normalizeFireSettings(state.fire).sideFireTargetAge) + "）" : "到達時期は未定（" + sideFireTargetText(null, normalizeFireSettings(state.fire).sideFireTargetAge) + "）") +
           " ／ 完全FIRE " + (fireRes.yearsFull !== null ? "あと" + fireRes.yearsFull + "年（" + fireRes.reachAgeFull + "歳）" : "到達時期は未定") + "</p>";
         html += '<details class="compact-details" data-fold="dash-fire-detail"' + foldOpenAttr("dash-fire-detail", false) + '><summary>FIREの進捗の詳細</summary><div style="display:grid;gap:16px;margin-top:8px">' +
           fireProgressRowHTML("サイドFIRE", "var(--green)", fireRes.targetSide, total, fireRes.progressSide, fireRes.reachAgeSide, fireRes.yearsSide) +
@@ -2205,17 +2211,24 @@
     function signedPoint(v) { return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "ポイント"; }
 
     // ----------------------------------------------------------------
-    // 平均5%目標の確認用（期待値の注意喚起）
+    // 平均リターン目標の確認用（期待値の注意喚起）
     // FIRE計算用リターン（保守的、株式5.0%など）とは別枠でFIRE計算には
-    // 使わず、長期平均の目安としての期待値リターン（株式7.0%など）で
+    // 使わず、長期平均の目安としての期待リターン（株式7.0%など）で
     // 現在配分の加重平均を出し、目標（初期値 年5.0%）との差と、
     // 積立・余剰資金の振り分けでどう近づくかを示す。
     // ----------------------------------------------------------------
+    function sideFireTargetText(reachAge, targetAge) {
+      var t = targetAge == null ? DEFAULT_SIDE_FIRE_TARGET_AGE : targetAge;
+      if (reachAge === null || reachAge === undefined) return "目標" + t + "歳までの到達は見込めません";
+      if (reachAge < t) return "目標" + t + "歳より" + (t - reachAge) + "年早い見込み";
+      if (reachAge > t) return "目標" + t + "歳より" + (reachAge - t) + "年遅い見込み";
+      return "目標" + t + "歳どおりの見込み";
+    }
     function expectedReturnInfo() {
       var total = totalOf(state.assets || []);
       if (!(total > 0)) return null;
       var f = normalizeFireSettings(state.fire);
-      var er = f.expectedReturns, targetPct = f.expectedTargetPct;
+      var er = f.expectedReturns, targetPct = f.expectedTargetPct, floorPct = f.expectedFloorPct;
       var bal = fireClassBalances(state.assets, total);
       var currentPct = fireWeightedReturnPct(bal, er);
       // 余剰資金（現金−ロック分）を全額株式に回した場合
@@ -2235,7 +2248,7 @@
       if (restRet !== null && er["株式"] > restRet) {
         requiredEquityShare = (targetPct - restRet) / (er["株式"] - restRet) * 100;
       }
-      // 月積立（株式に加算）を続けた場合の概算。値上がりは期待値リターン前提。
+      // 月積立（株式に加算）を続けた場合の概算。値上がりは期待リターン前提。
       var monthly = Math.max(0, Number(f.monthlySaving) || 0);
       function project(years, bal0) {
         var b = Object.assign({}, bal0);
@@ -2244,7 +2257,7 @@
         return { pct: fireWeightedReturnPct(b, er), equityShare: t > 0 ? (b["株式"] || 0) / t * 100 : 0 };
       }
       return {
-        total: total, returns: er, targetPct: targetPct,
+        total: total, returns: er, targetPct: targetPct, floorPct: floorPct,
         currentPct: currentPct, gapPct: targetPct - currentPct,
         surplus: surplus, surplusPct: surplusPct,
         equityShare: equityShare, requiredEquityShare: requiredEquityShare,
@@ -2254,17 +2267,13 @@
       };
     }
     function expectedReturnAdviceText(info) {
-      var head = "現在の配分の期待値リターンは年約 " + fmtPct(info.currentPct) +
-        "（平均5%目標の確認用。FIRE計算には不使用）";
+      var head = "現在の配分の期待リターンは年約 " + fmtPct(info.currentPct) +
+        "（目標 " + fmtPct(info.targetPct) + "・最低 " + fmtPct(info.floorPct) + "。FIRE計算には不使用）";
       if (info.currentPct >= info.targetPct) {
-        return head + "で、平均リターン目標 " + fmtPct(info.targetPct) +
-          " に届いています。ただし期待値は長期平均の目安で、暴落年はマイナスになります。";
+        return head + "で、目標に届いています。期待値は長期平均の目安で、暴落年はマイナスになります。";
       }
-      var parts = [head + "で、目標 " + fmtPct(info.targetPct) + " まであと約 " +
-        Math.abs(info.gapPct).toFixed(1) + "ポイント。"];
-      if (info.surplus > 0) {
-        parts.push("余剰資金 " + fmtYen(info.surplus) + " を全額株式に回すと年約 " + fmtPct(info.surplusPct) + "。");
-      }
+      var parts = [head + "で、目標まであと約 " + Math.abs(info.gapPct).toFixed(1) + "ポイント" +
+        (info.currentPct < info.floorPct ? "、最低も下回っています。" : "（最低は上回っています）。")];
       if (info.requiredEquityShare !== null && info.requiredEquityShare <= 100) {
         parts.push("他の構成比を保って株式へ寄せる場合、株式比率は現在約 " +
           fmtPct(info.equityShare) + " に対して約 " + fmtPct(Math.max(0, info.requiredEquityShare)) + " が目安。");
@@ -2272,12 +2281,82 @@
         parts.push("今の前提では株式100%でも目標 " + fmtPct(info.targetPct) + " に届きません。");
       }
       if (info.monthlySaving > 0) {
-        parts.push("月 " + fmtYen(info.monthlySaving) + " の積立（株式に加算）継続で、期待値リターンは5年後に年約 " +
+        parts.push("月 " + fmtYen(info.monthlySaving) + " の積立（株式に加算）継続で、期待リターンは5年後に年約 " +
           fmtPct(info.proj5.pct) + "、10年後に年約 " + fmtPct(info.proj10.pct) + " まで上がる概算" +
           (info.proj10Surplus ? "（余剰資金も株式なら10年後に年約 " + fmtPct(info.proj10Surplus.pct) + "）" : "") + "。");
       }
       parts.push("急がず積立と余剰資金の振り分けで近づきます。期待値は長期平均の目安で、暴落年はマイナスになります。");
       return parts.join("");
+    }
+
+    // 次に買うもの：既存保有と目標配分だけから、買い増し候補と
+    // 買い増し不要なクラスを示す。新しい銘柄は提案しない。
+    function nextBuyInfo(byClass, total) {
+      if (!(total > 0)) return null;
+      var nt = targetPctMap(total), valOf = classValMap(byClass), pctOf = classPctMap(byClass);
+      var lockT = cashLockTotals();
+      var rows = ASSET_CLASSES.filter(function(c){ return c !== "現金" && c !== "年金" && nt.map.hasOwnProperty(c); }).map(function(c) {
+        var targetYen = nt.yenMap.hasOwnProperty(c) ? nt.yenMap[c] : total * nt.map[c] / 100;
+        var current = valOf[c] || 0;
+        var top = (state.assets || []).filter(function(h){ return h.assetClass === c; })
+          .sort(function(a,b){ return b.valueJpy - a.valueJpy; })[0] || null;
+        return { name:c, current:current, currentPct:pctOf[c] || 0, targetPct:nt.map[c], targetYen:targetYen,
+                 shortfall:targetYen - current, excess:current - targetYen, candidate:top ? top.name : null };
+      });
+      var buy = rows.filter(function(r){ return r.shortfall >= 10000; })
+        .sort(function(a,b){ return b.shortfall - a.shortfall; }).slice(0, 3);
+      var surplus = Math.max(0, lockT.surplus);
+      var remaining = surplus;
+      buy.forEach(function(r){ r.suggested = Math.min(r.shortfall, remaining); remaining -= r.suggested; });
+      var noBuy = rows.filter(function(r){ return r.excess >= 10000; })
+        .sort(function(a,b){ return b.excess - a.excess; }).slice(0, 3);
+      var investable = Math.min(surplus, buy.reduce(function(a,r){ return a + r.shortfall; }, 0));
+      return { surplus:surplus, lock:lockT.lock, investable:investable, buy:buy, noBuy:noBuy };
+    }
+    function nextBuySummaryText(info) {
+      if (!info) return "";
+      if (info.buy.length === 0) return "次に買うもの：目標配分に対して大きな不足はありません。";
+      var r = info.buy[0];
+      return "次に買うもの：" + r.name + (r.candidate ? "（既存保有の候補：" + r.candidate + "）" : "") +
+        (r.suggested > 0 ? " 目安 " + fmtYen(r.suggested) : "（余剰資金がないため積立で調整）") + "。";
+    }
+    function nextBuyDetailHTML(info) {
+      if (!info) return "";
+      var html = '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--accent)"></span>次に買うもの</p>';
+      html += '<p style="font-size:14px;margin:0 0 8px">投資に回せる目安は余剰資金 ' + fmtYen(info.investable) +
+        '（ロック分 ' + fmtYen(info.lock) + ' は使わない前提）。急いで買う必要はありません。</p>';
+      if (info.buy.length > 0) {
+        html += '<ul class="advice-list">' + info.buy.map(function(r) {
+          return '<li><span class="advice-mark advice-mark-good" aria-hidden="true">○</span><span><b>' + esc(r.name) + '</b>：目標まで不足 ' + fmtYen(r.shortfall) +
+            '（現在 ' + fmtPct(r.currentPct) + '／目標 ' + fmtPct(r.targetPct) + '）' +
+            (r.suggested > 0 ? '、余剰資金からの目安 ' + fmtYen(r.suggested) : '') +
+            (r.candidate ? '。既存保有の候補は「' + esc(r.candidate) + '」' : '。既存保有がないため、新規銘柄は提案しません') + '。</span></li>';
+        }).join("") + '</ul>';
+      } else {
+        html += '<p class="dim" style="font-size:14px;margin:0">目標配分に対して大きな不足はありません。</p>';
+      }
+      if (info.noBuy.length > 0) {
+        html += '<p style="font-size:14px;margin:10px 0 0">買い増し不要：' + info.noBuy.map(function(r) {
+          return esc(r.name) + '（目標を ' + fmtYen(r.excess) + ' 超過、現在 ' + fmtPct(r.currentPct) + '／目標 ' + fmtPct(r.targetPct) + '）';
+        }).join('、') + '。</p>';
+      }
+      return html + '</div>';
+    }
+    function nextBuySummaryLines(info) {
+      if (!info) return [];
+      var L = ["■ 次に買うもの（既存保有と目標配分に基づく目安）",
+        "・投資に回せる目安：余剰資金 " + yenText(info.investable) + "（ロック分 " + yenText(info.lock) + " は使わない前提）"];
+      if (info.buy.length === 0) L.push("・目標配分に対して大きな不足はありません。");
+      info.buy.forEach(function(r) {
+        L.push("・買い増し候補：" + r.name + "、目標まで不足 " + yenText(r.shortfall) +
+          (r.suggested > 0 ? "、余剰資金からの目安 " + yenText(r.suggested) : "") +
+          (r.candidate ? "、既存保有の候補「" + r.candidate + "」" : "、既存保有なし（新規銘柄は提案しない）"));
+      });
+      info.noBuy.forEach(function(r) {
+        L.push("・買い増し不要：" + r.name + "（目標を " + yenText(r.excess) + " 超過、現在 " + fmtPct(r.currentPct) + "／目標 " + fmtPct(r.targetPct) + "）");
+      });
+      L.push("※急いで売買する必要はありません。");
+      return L;
     }
 
     // ----------------------------------------------------------------
@@ -2298,10 +2377,6 @@
         }).filter(function(d){ return d.target > 0 || d.current > 0; });
         var big = diffs.filter(function(d){ return Math.abs(d.diff) >= 5; })
           .sort(function(a,b){ return Math.abs(b.diff) - Math.abs(a.diff); });
-        big.slice(0, 3).forEach(function(d) {
-          warn.push("「" + d.name + "」が目標 " + fmtPct(d.target) + " に対して現在 " + fmtPct(d.current) + " と、" + signedPoint(d.diff) + " ずれている。" +
-            (d.diff > 0 ? "目標より厚め。買い増しを控える・他へ回すなどの調整候補。" : "目標より薄め。買い増し候補です。"));
-        });
         if (big.length === 0 && diffs.length > 0) {
           var maxDiff = Math.max.apply(null, diffs.map(function(d){ return Math.abs(d.diff); }));
           good.push("目標配分との乖離は最大でも " + maxDiff.toFixed(1) + "ポイント（目安±5ポイント以内）で、目標に近い配分です。");
@@ -2386,7 +2461,7 @@
         warn.push("暗号資産が全体の " + fmtPct(cryptoPct) + "（" + fmtYen(valOf["暗号資産"] || 0) + "）と1割以上。値動きが大きいため、比率が膨らんでいないか定期的に見直しを。");
       }
 
-      // --- 平均5%目標の確認用（期待値） ---
+      // --- 平均リターン目標の確認用（期待値） ---
       var expInfo = expectedReturnInfo();
       if (expInfo) {
         if (expInfo.currentPct >= expInfo.targetPct) good.push(expectedReturnAdviceText(expInfo));
@@ -2407,6 +2482,13 @@
           warn.push("FIREの進捗は完全 " + fmtPct(fireRes.progressFull) + "・サイド " + fmtPct(fireRes.progressSide) + " で、まだ距離があります。まずサイドFIREの到達見込みを作れるかが焦点です。");
         }
       }
+      if (fireRes) {
+        var targetAge = normalizeFireSettings(state.fire).sideFireTargetAge;
+        var targetText = "サイドFIRE到達見込みは" + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳で、" : "") +
+          sideFireTargetText(fireRes.reachAgeSide, targetAge) + "。";
+        if (fireRes.reachAgeSide !== null && fireRes.reachAgeSide <= targetAge) good.push(targetText);
+        else warn.push(targetText + "前提や積立を無理のない範囲で見直す材料にしてください。");
+      }
       return { good: good, warn: warn };
     }
     function adviceListHTML(items, kind) {
@@ -2426,14 +2508,16 @@
       // 最初の1文だけを要点として出す（数字はそのまま保持）。
       var dot = first.indexOf("。");
       if (dot > 0) first = first.slice(0, dot + 1);
+      var nb = nextBuySummaryText(nextBuyInfo(byClass, total));
       return '<p class="advice-summary"><b>' + esc(line) + "</b>" +
-        (first ? "<br>" + esc(first) : "") + "</p>";
+        (first ? "<br>" + esc(first) : "") + (nb ? "<br>" + esc(nb) : "") + "</p>";
     }
     function adviceHTML(byClass, byCurrency, mix, fireRes, total) {
       var adv = buildAdvice(byClass, byCurrency, mix, fireRes, total);
-      return '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--green)"></span>良い点</p>' + adviceListHTML(adv.good, "good") + "</div>" +
+      return nextBuyDetailHTML(nextBuyInfo(byClass, total)) +
+        '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--green)"></span>良い点</p>' + adviceListHTML(adv.good, "good") + "</div>" +
         '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--amber)"></span>気になる点</p>' + adviceListHTML(adv.warn, "warn") + "</div>" +
-        '<p class="note divider-note">AIではなく、決まった基準（目標配分との差±5ポイント、余剰資金比率、米ドル60%以上で注意・80%以上で強い警告、単一分野40%以上、平均5%目標（期待値）との差など）によるルールベースの目安です。分野・実質通貨は推定値ベースで、実際の構成とずれることがあります。見直しのきっかけとしてご覧ください。</p>';
+        '<p class="note divider-note">AIではなく、決まった基準（目標配分との差±5ポイント、余剰資金比率、米ドル60%以上で注意・80%以上で強い警告、単一分野40%以上、平均リターン目標・最低（期待値）との差など）によるルールベースの目安です。分野・実質通貨は推定値ベースで、実際の構成とずれることがあります。見直しのきっかけとしてご覧ください。</p>';
     }
 
     // ----------------------------------------------------------------
@@ -2519,18 +2603,16 @@
       L.push("・クラス別 FIRE計算用リターン（保守的）：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(crAi[c]); }).join("・") + (fireRes ? "（FIRE計算用の加重平均 年" + fmtPct(fireRes.weightedReturnPct) + "）" : ""));
       var expAi = expectedReturnInfo();
       if (expAi) {
-        L.push("■ 平均5%目標の確認用（期待値）");
-        L.push("・クラス別期待値リターン：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(expAi.returns[c]); }).join("・"));
-        L.push("・現在配分の期待値リターン（加重平均）：年約 " + fmtPct(expAi.currentPct) + "／目標 " + fmtPct(expAi.targetPct) +
-          (expAi.gapPct > 0 ? "／あと約 " + Math.abs(expAi.gapPct).toFixed(1) + "ポイント" : "／目標に到達"));
-        if (expAi.gapPct > 0 && expAi.surplus > 0) {
-          L.push("・余剰資金 " + yenText(expAi.surplus) + " を全額株式に回した場合：年約 " + fmtPct(expAi.surplusPct));
-        }
+        L.push("■ 平均リターン目標の確認用（期待値）");
+        L.push("・クラス別期待リターン：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(expAi.returns[c]); }).join("・"));
+        L.push("・現在配分の期待リターン（加重平均）：年約 " + fmtPct(expAi.currentPct) + "／目標 " + fmtPct(expAi.targetPct) + "・最低 " + fmtPct(expAi.floorPct) +
+          (expAi.gapPct > 0 ? "／目標まであと約 " + Math.abs(expAi.gapPct).toFixed(1) + "ポイント" : "／目標に到達") +
+          (expAi.currentPct < expAi.floorPct ? "／最低を下回る" : ""));
         if (expAi.gapPct > 0 && expAi.requiredEquityShare !== null && expAi.requiredEquityShare <= 100) {
           L.push("・必要な株式比率の目安：約 " + fmtPct(Math.max(0, expAi.requiredEquityShare)) + "（現在約 " + fmtPct(expAi.equityShare) + "、株式以外の構成比は維持）");
         }
         if (expAi.monthlySaving > 0) {
-          L.push("・月 " + yenText(expAi.monthlySaving) + " の積立継続時の期待値リターン概算：5年後 年約 " + fmtPct(expAi.proj5.pct) + "／10年後 年約 " + fmtPct(expAi.proj10.pct));
+          L.push("・月 " + yenText(expAi.monthlySaving) + " の積立継続時の期待リターン概算：5年後 年約 " + fmtPct(expAi.proj5.pct) + "／10年後 年約 " + fmtPct(expAi.proj10.pct));
         }
         L.push("※期待値は長期平均の目安で毎年一定ではなく、暴落年はマイナス。FIRE計算には使わず、計算はFIRE計算用リターン（保守的）で行います。");
       }
@@ -2539,7 +2621,7 @@
         if (f.sideIncome > 0) L.push("・サイドFIRE後のパート収入（額面・年額）：" + yenText(f.sideIncome) + "（" + (f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge) + "歳以降なし）");
         if (fireRes) {
           L.push("・完全FIRE：必要資産 " + yenText(fireRes.targetFull) + "／進捗 " + fmtPct(fireRes.progressFull) + "／到達見込み " + (fireRes.reachAgeFull !== null ? fireRes.reachAgeFull + "歳（あと" + fireRes.yearsFull + "年）" : fireRes.longevityAge + "歳までに到達しない見込み"));
-          L.push("・サイドFIRE：必要資産 " + yenText(fireRes.targetSide) + "／進捗 " + fmtPct(fireRes.progressSide) + "／到達見込み " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳（あと" + fireRes.yearsSide + "年）" : fireRes.longevityAge + "歳までに到達しない見込み"));
+          L.push("・サイドFIRE：必要資産 " + yenText(fireRes.targetSide) + "／進捗 " + fmtPct(fireRes.progressSide) + "／到達見込み " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳（あと" + fireRes.yearsSide + "年）" : fireRes.longevityAge + "歳までに到達しない見込み") + "／" + sideFireTargetText(fireRes.reachAgeSide, normalizeFireSettings(f).sideFireTargetAge));
         }
       } else {
         L.push("・年間支出：未入力（FIREの到達計算は未実施）");
@@ -2556,6 +2638,7 @@
       } else {
         L.push("・公的年金：考慮しない設定（年金なし・保守的）。");
       }
+      nextBuySummaryLines(nextBuyInfo(byClass, total)).forEach(function(x){ L.push(x); });
       var snaps = sortedSnapshots();
       if (snaps.length > 0) {
         var latest = snaps[snaps.length - 1];
@@ -3231,7 +3314,7 @@
     }
     function expectedReturnStatusText() {
       var info = expectedReturnInfo();
-      if (!info) return "資産を登録すると、期待値リターンと平均5%目標との差が表示されます。";
+      if (!info) return "資産を登録すると、期待リターンと平均リターン目標・最低との差が表示されます。";
       return expectedReturnAdviceText(info);
     }
     function fireHTML() {
@@ -3244,6 +3327,7 @@
         foldCardHTML("fire-conditions", "FIREシミュレーションの条件（支出・積立・パート収入）",
         '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。計算にはこの欄のFIRE計算用リターン（保守的）をクラス別に毎年一定で使う単純計算です（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の折りたたみ設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
+        fireFieldHTML("サイドFIRE目標年齢（歳）", "sideFireTargetAge", String(fNorm.sideFireTargetAge), "int", "初期値45歳。到達見込みとの差を表示します。") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値100歳。この年齢まで資産が持つことを必要資産・到達年齢・進捗の基準にします。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」のような表記でも入力できます。") +
         fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後の1年の生活費（税・社保除く）。入れると計算が始まります。") +
@@ -3262,16 +3346,17 @@
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
         (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : ""),
         !(f.annualSpending > 0));
-      // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
+      // --- 平均リターン目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
-      var expectedHTML = foldCardHTML("fire-expected", "平均5%目標の確認用（期待値）",
+      var expectedHTML = foldCardHTML("fire-expected", "平均リターン目標の確認用（期待値）",
         '<p class="note" style="margin:0 0 12px">期待値（株式' + fmtPct(expNorm.expectedReturns["株式"]) + 'など）で現在配分の加重平均を出し、平均リターン目標に届くかを見る注意喚起。FIRE計算には使わず、計算はFIRE計算用リターン（保守的・株式' + fmtPct(fireClassReturns(f)["株式"]) + 'など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
         '<p class="note" style="margin:0 0 14px" id="expectedReturnStatus">' + esc(expectedReturnStatusText()) + "</p>" +
         fireFieldHTML("平均リターン目標（年 %・初期値5.0%）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
-        '<div class="field"><span class="flabel">クラス別期待値リターン（年 %）</span>' +
+        fireFieldHTML("平均リターンの最低（年 %・初期値4.0%）", "expectedFloorPct", String(expNorm.expectedFloorPct), "pct", "初期値 年4.0%。下回ると注意喚起します。") +
+        '<div class="field"><span class="flabel">クラス別期待リターン（年 %）</span>' +
           ASSET_CLASSES.map(function(c) {
             return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="min-width:92px;font-size:14px">' + esc(c) + '</span>' +
-              '<input class="input num" type="text" inputmode="decimal" data-expected-return="' + esc(c) + '" value="' + esc(String(expNorm.expectedReturns[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の期待値リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
+              '<input class="input num" type="text" inputmode="decimal" data-expected-return="' + esc(c) + '" value="' + esc(String(expNorm.expectedReturns[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の期待リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
           }).join("") +
           '<span class="hint">初期値：株式7.0%・年金7.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。FIRE計算には影響しません。</span></div>');
       // --- 税金・社会保険料（簡易モデル） ---
@@ -3315,7 +3400,7 @@
       html += "</div>";
       return html;
     }
-    function fireCardHTML(title, color, target, targetWr, progress, reachAge, years, depleteAge, longevityAge) {
+    function fireCardHTML(title, color, target, targetWr, progress, reachAge, years, depleteAge, longevityAge, extraText) {
       var L = longevityAge || 100;
       return '<section class="card"><p class="fire-stat-label" style="color:' + color + '">' + esc(title) + "</p>" +
         '<p style="margin:8px 0 0"><span class="fire-stat-label">必要資産額（' + L + '歳まで持つ前提）</span><br><span class="fire-big num">' + fmtYen(target) + "</span></p>" +
@@ -3325,7 +3410,8 @@
         '<div class="progress-track" style="margin-top:12px"><div class="progress-fill" style="background:' + color + ";width:" + progress.toFixed(1) + '%"></div></div>' +
         '<p class="num" style="margin:6px 0 0;font-size:13px;color:var(--dim)">進捗 ' + fmtPct(progress) + "（" + L + "歳まで持つ必要額に対して）</p>" +
         '<p style="margin:14px 0 0"><span class="fire-stat-label">到達見込み（到達後は' + L + '歳まで持つ計算）</span><br><span class="fire-mid num">' +
-          (reachAge !== null ? reachAge + "歳（あと" + years + "年）" : L + "歳までに到達しません") + "</span></p>" +
+          (reachAge !== null ? reachAge + "歳（あと" + years + "年）" : L + "歳までに到達しません") + "</span>" +
+          (extraText ? '<br><span class="num" style="font-size:14px;color:var(--dim)">' + esc(extraText) + "</span>" : "") + "</p>" +
         '<p style="margin:10px 0 0"><span class="fire-stat-label">取り崩しを始めた場合</span><br><span class="fire-mid num">' +
           (depleteAge !== null ? depleteAge + "歳で資産が尽きる計算" : L + "歳まで資産が持つ計算") + "</span></p></section>";
     }
@@ -3345,7 +3431,7 @@
       }
       var res = computeFire(total, f, state.assets);
       var html = '<div class="fire-grid">' +
-        fireCardHTML("サイドFIRE（パート収入あり）", "var(--green)", res.targetSide, res.targetSideWr, res.progressSide, res.reachAgeSide, res.yearsSide, res.depletionAgeSide, res.longevityAge) +
+        fireCardHTML("サイドFIRE（パート収入あり）", "var(--green)", res.targetSide, res.targetSideWr, res.progressSide, res.reachAgeSide, res.yearsSide, res.depletionAgeSide, res.longevityAge, sideFireTargetText(res.reachAgeSide, normalizeFireSettings(f).sideFireTargetAge)) +
         fireCardHTML("完全FIRE", "var(--accent)", res.targetFull, res.targetFullWr, res.progressFull, res.reachAgeFull, res.yearsFull, res.depletionAgeFull, res.longevityAge) +
         "</div>";
       // --- 税・社保の影響（考慮前との比較） ---
@@ -3863,10 +3949,10 @@
           var kind = inp.getAttribute("data-kind");
           var v = kind === "yen" ? parseAmount(inp.value) : parseDecimal(inp.value);
           if (v === null) return;
-          if (key === "currentAge") v = Math.min(100, Math.max(0, Math.round(v)));
+          if (key === "currentAge" || key === "sideFireTargetAge") v = Math.min(100, Math.max(0, Math.round(v)));
           if (key === "sideBurdenRatePct" || key === "nisaPct" || key === "gainSharePct" || key === "withdrawalTaxPct" || key === "withdrawalRatePct" || key === "crashDropPct") v = Math.min(100, Math.max(0, v));
           if (kind === "yen") v = Math.min(1000000000, Math.max(0, v));
-          if (key === "inflationPct" || key === "expectedTargetPct" || key === "sensInflationPct" || key === "pensionInflationDeductionPct") v = Math.min(30, Math.max(-20, v));
+          if (key === "inflationPct" || key === "expectedTargetPct" || key === "expectedFloorPct" || key === "sensInflationPct" || key === "pensionInflationDeductionPct") v = Math.min(30, Math.max(-20, v));
           if (key === "sensBadInflationDeltaPct") v = Math.min(20, Math.max(-10, v));
           if (key === "pensionEarlyRatePct" || key === "pensionLateRatePct") v = Math.min(5, Math.max(0, v));
           if (key === "longevityAge" || key === "burdenReductionAge") v = Math.min(120, Math.max(0, Math.round(v)));
