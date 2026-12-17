@@ -474,9 +474,9 @@
     // ------------------------------------------------------------------
     function includesAny(n, words) { return words.some(function(w){ return n.indexOf(w) >= 0; }); }
     var CLASSIFY_RULES = [
-      { words:["ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP"],
+      { words:["ビットコイン","イーサリアム","暗号資産","仮想通貨","リップル","XRP"],
         result:{ assetClass:"暗号資産", currency:"その他", sector:"暗号資産" } },
-      { words:["企業型DC","iDeCo","イデコ","確定拠出年金","企業年金","DC"],
+      { words:["企業型DC","iDeCo","イデコ","確定拠出年金","企業年金"],
         result:{ assetClass:"年金", currency:"JPY", sector:"分散" } },
       { words:["米国債","アメリカ国債","米国国債","トレジャリー"],
         result:{ assetClass:"債券", currency:"USD", sector:"債券" } },
@@ -484,8 +484,12 @@
         result:{ assetClass:"国債", currency:"JPY", sector:"債券" } },
       { words:["預金","普通預金","定期","現金","MRF","MMF"],
         result:{ assetClass:"現金", currency:"JPY", sector:"現金" } },
-      { words:["ゴールド","金","GLD","GLDM","IAU","コモディティ","原油","プラチナ","銀"],
+      { words:["金融","銀行","XLF"],
+        result:{ assetClass:"株式", currency:"USD", sector:"金融" } },
+      { words:["ゴールド","GLD","GLDM","IAU","コモディティ","原油","プラチナ","純金","金ETF","銀ETF","純銀","シルバー","貴金属","SLV","PPLT"],
         result:{ assetClass:"コモディティ", currency:"USD", sector:"コモディティ" } },
+      { words:["世界REIT","米国REIT","海外REIT","グローバルREIT"],
+        result:{ assetClass:"不動産", currency:"USD", sector:"不動産" } },
       { words:["REIT","リート","不動産","1343"],
         result:{ assetClass:"不動産", currency:"JPY", sector:"不動産" } },
       { words:["AGG","BND","BNDX","債券","TLT"],
@@ -503,23 +507,52 @@
       { words:["テクノロジー","半導体","情報技術","SOXX"],
         result:{ assetClass:"株式", currency:"USD", sector:"テクノロジー" } },
       { words:["ヘルスケア","医療","バイオ"],
-        result:{ assetClass:"株式", currency:"USD", sector:"ヘルスケア" } },
-      { words:["金融","銀行"],
-        result:{ assetClass:"株式", currency:"USD", sector:"金融" } }
+        result:{ assetClass:"株式", currency:"USD", sector:"ヘルスケア" } }
     ];
+    // ティッカー専用判定（企業型DC等の部分一致より前に判定する）。
+    // VDCの「DC」で年金判定になったり、VHT/VIG/SPYDがその他判定に
+    // なったりしないよう、ティッカーを先に確定させる。
+    var TICKER_RULES = [
+      ["VDC", { assetClass:"株式", currency:"USD", sector:"消費財" }],
+      ["VHT", { assetClass:"株式", currency:"USD", sector:"ヘルスケア" }],
+      ["VIG", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["SPYD", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["HDV", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["SCHD", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["SPXL", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["SOXL", { assetClass:"株式", currency:"USD", sector:"テクノロジー" }],
+      ["1489", { assetClass:"株式", currency:"JPY", sector:"分散" }]
+    ];
+    // 「DC」「BTC」「ETH」は単語境界で判定する（VDC等の部分一致を防ぐ）。
+    function hasWordToken(normalized, token) {
+      return new RegExp("(^|[^A-Z0-9])" + token + "([^A-Z0-9]|$)").test(normalized);
+    }
     function classify(name) {
       var normalized = String(name || "").toUpperCase().replace(/\s+/g, "");
-      for (var i = 0; i < CLASSIFY_RULES.length; i++) {
-        var rule = CLASSIFY_RULES[i];
+      function finish(out) {
+        var res = { assetClass: out.assetClass, currency: out.currency, sector: out.sector };
+        if (res.assetClass === "現金") {
+          if (normalized.indexOf("ユーロ") >= 0 || normalized.indexOf("EUR") >= 0) {
+            res.currency = "EUR";
+          } else if (normalized.indexOf("ドル") >= 0 || normalized.indexOf("USD") >= 0 || normalized.indexOf("外貨") >= 0) {
+            res.currency = "USD";
+          }
+        }
+        return res;
+      }
+      for (var t = 0; t < TICKER_RULES.length; t++) {
+        if (normalized.indexOf(TICKER_RULES[t][0]) >= 0) return finish(TICKER_RULES[t][1]);
+      }
+      if (hasWordToken(normalized, "BTC") || hasWordToken(normalized, "ETH")) {
+        return finish({ assetClass:"暗号資産", currency:"その他", sector:"暗号資産" });
+      }
+      if (hasWordToken(normalized, "DC")) {
+        return finish({ assetClass:"年金", currency:"JPY", sector:"分散" });
+      }
+      for (var k = 0; k < CLASSIFY_RULES.length; k++) {
+        var rule = CLASSIFY_RULES[k];
         if (includesAny(normalized, rule.words) || includesAny(String(name || ""), rule.words)) {
-          var out = { assetClass: rule.result.assetClass, currency: rule.result.currency, sector: rule.result.sector };
-          if (normalized.indexOf("外貨") >= 0 && out.assetClass === "現金") {
-            out.currency = (normalized.indexOf("ユーロ") >= 0 || normalized.indexOf("EUR") >= 0) ? "EUR" : "USD";
-          }
-          if (out.assetClass === "現金" && (normalized.indexOf("ドル") >= 0 || normalized.indexOf("USD") >= 0)) {
-            out.currency = "USD";
-          }
-          return out;
+          return finish(rule.result);
         }
       }
       return { assetClass:"その他", currency:"JPY", sector:"その他" };
@@ -528,14 +561,18 @@
     // ------------------------------------------------------------------
     // Sector (field) mix estimation
     // ------------------------------------------------------------------
-    var MIX_WORLD = {"テクノロジー":28,"通信":8,"ヘルスケア":10,"金融":17,"消費財":13,"資本財":10,"エネルギー":4,"素材":4,"公益事業":2,"不動産":2,"その他":2};
-    var MIX_SP500 = {"テクノロジー":30,"通信":9,"ヘルスケア":12,"金融":13,"消費財":14,"資本財":8,"エネルギー":4,"素材":2,"公益事業":2,"不動産":2,"その他":4};
-    var MIX_NASDAQ100 = {"テクノロジー":54,"通信":15,"消費財":20,"ヘルスケア":3,"資本財":7,"その他":1};
-    var MIX_EUROPE = {"金融":24,"資本財":18,"ヘルスケア":13,"テクノロジー":9,"消費財":16,"エネルギー":6,"素材":6,"通信":3,"公益事業":3,"その他":2};
+    var MIX_WORLD = {"テクノロジー":28,"通信":8,"ヘルスケア":10,"金融":17,"消費財":15,"資本財":10,"エネルギー":4,"素材":4,"公益事業":2,"不動産":2};
+    var MIX_SP500 = {"テクノロジー":34,"金融":13,"通信":11,"消費財":16,"ヘルスケア":10,"資本財":8,"エネルギー":3,"素材":2,"公益事業":2,"不動産":1};
+    var MIX_NASDAQ100 = {"テクノロジー":59,"通信":16,"消費財":15,"ヘルスケア":6,"資本財":3,"その他":1};
+    var MIX_EUROPE = {"金融":24,"資本財":18,"ヘルスケア":13,"テクノロジー":9,"消費財":15,"エネルギー":6,"素材":6,"通信":3,"公益事業":3,"その他":3};
     var MIX_DIVIDEND = {"金融":20,"ヘルスケア":15,"消費財":15,"エネルギー":10,"資本財":10,"テクノロジー":8,"公益事業":5,"素材":5,"通信":3,"その他":9};
-    var MIX_DEVELOPED = {"テクノロジー":25,"通信":8,"ヘルスケア":12,"金融":15,"消費財":14,"資本財":10,"エネルギー":4,"素材":4,"公益事業":3,"不動産":2,"その他":3};
-    var MIX_EMERGING = {"金融":22,"テクノロジー":20,"消費財":15,"通信":10,"資本財":6,"素材":8,"エネルギー":6,"ヘルスケア":4,"公益事業":2,"不動産":2,"その他":5};
-    var MIX_JAPAN = {"資本財":18,"テクノロジー":15,"消費財":16,"金融":12,"通信":8,"ヘルスケア":8,"素材":7,"公益事業":3,"不動産":3,"エネルギー":2,"その他":8};
+    var MIX_DEVELOPED = {"テクノロジー":28,"通信":8,"ヘルスケア":12,"金融":15,"消費財":14,"資本財":10,"エネルギー":4,"素材":4,"公益事業":3,"不動産":2};
+    var MIX_EMERGING = {"テクノロジー":39,"金融":22,"消費財":13,"資本財":6,"通信":6,"素材":6,"エネルギー":4,"ヘルスケア":2,"公益事業":1,"不動産":1};
+    var MIX_JAPAN = {"金融":21,"テクノロジー":20,"資本財":20,"消費財":14,"通信":6,"ヘルスケア":6,"素材":5,"不動産":3,"エネルギー":2,"公益事業":2,"その他":1};
+    var MIX_VYM = {"金融":22,"テクノロジー":13,"資本財":13,"ヘルスケア":13,"消費財":18,"エネルギー":8,"公益事業":6,"通信":4,"素材":2,"その他":1};
+    var MIX_SPYD = {"不動産":26,"消費財":19,"金融":12,"公益事業":10,"素材":7,"通信":6,"エネルギー":5,"ヘルスケア":4,"テクノロジー":4,"資本財":5,"その他":2};
+    var MIX_VIG = {"テクノロジー":25,"金融":21,"ヘルスケア":20,"資本財":11,"消費財":14,"エネルギー":4,"素材":3,"公益事業":2};
+    var MIX_VEA = {"金融":24,"資本財":17,"テクノロジー":14,"ヘルスケア":9,"消費財":13,"素材":7,"通信":4,"エネルギー":6,"公益事業":3,"不動産":2,"その他":1};
 
     // 内訳を合計ちょうど100.0%にそろえる：割合按分で正規化し、小数1桁に
     // 丸めた端数は最大の分野で調整する。自動推定・保存済みデータの
@@ -566,19 +603,25 @@
         }
         return false;
       }
-      if (has("テクノロジー","半導体","情報技術","SOXX","XLK")) return {"テクノロジー":100};
+      if (has("VDC")) return {"消費財":100};
+      if (has("VHT")) return {"ヘルスケア":100};
+      if (has("テクノロジー","半導体","情報技術","SOXX","SOXL","XLK")) return {"テクノロジー":100};
       if (has("ヘルスケア","医療","バイオ","XLV")) return {"ヘルスケア":100};
       if (has("通信","XLC")) return {"通信":100};
       if (has("金融","銀行","XLF")) return {"金融":100};
       if (has("エネルギー","XLE")) return {"エネルギー":100};
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, MIX_EUROPE);
       if (has("NASDAQ","ナスダック","QQQ")) return Object.assign({}, MIX_NASDAQ100);
-      if (has("VYM","HDV","SPYD","SCHD","高配当","配当")) return Object.assign({}, MIX_DIVIDEND);
-      if (has("S&P","Ｓ＆Ｐ","VOO","SPY","IVV")) return Object.assign({}, MIX_SP500);
+      if (has("VYM")) return Object.assign({}, MIX_VYM);
+      if (has("SPYD")) return Object.assign({}, MIX_SPYD);
+      if (has("VIG")) return Object.assign({}, MIX_VIG);
+      if (has("HDV","SCHD","高配当","配当")) return Object.assign({}, MIX_DIVIDEND);
+      if (has("S&P","Ｓ＆Ｐ","VOO","SPY","IVV","SPXL")) return Object.assign({}, MIX_SP500);
       if (has("全世界","オールカントリー","オルカン","ACWI","VT","2559")) return Object.assign({}, MIX_WORLD);
       if (has("新興国","VWO","エマージング")) return Object.assign({}, MIX_EMERGING);
-      if (has("TOPIX","日経","日本株","1306")) return Object.assign({}, MIX_JAPAN);
-      if (has("先進国","VEA","MSCI","2513")) return Object.assign({}, MIX_DEVELOPED);
+      if (has("TOPIX","日経","日本株","1306","1489")) return Object.assign({}, MIX_JAPAN);
+      if (has("VEA")) return Object.assign({}, MIX_VEA);
+      if (has("先進国","MSCI","2513")) return Object.assign({}, MIX_DEVELOPED);
       if (has("VTI","全米","米国株式","米国株","アメリカ")) return Object.assign({}, MIX_SP500);
       switch (cls.assetClass) {
         case "債券": return {"債券":100};
@@ -614,8 +657,9 @@
     // ------------------------------------------------------------------
     var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","ゴールド","暗号資産","その他"];
     var CUR_EXP_WORLD = {"USD":64,"EUR":8,"JPY":5,"GBP":3,"CHF":2,"その他":18};
-    var CUR_EXP_DEVELOPED = {"USD":75,"EUR":10,"その他":15};
-    var CUR_EXP_EUROPE = {"EUR":45,"GBP":24,"CHF":15,"その他":16};
+    var CUR_EXP_DEVELOPED = {"USD":77,"EUR":8,"GBP":4,"CHF":3,"その他":8};
+    var CUR_EXP_EUROPE = {"EUR":51,"GBP":23,"CHF":15,"その他":11};
+    var CUR_EXP_VEA = {"JPY":21,"GBP":12,"EUR":26,"CHF":7,"その他":34};
     // ゴールド（銀・プラチナ等の貴金属を含む）は、米ドル枠に入れず
     // 通貨別表示で別枠にする。為替ヘッジあり／なしを問わず表示は
     // ゴールド枠で、為替シミュレーションでの扱いだけ分ける（後述）。
@@ -646,13 +690,24 @@
       // 為替ヘッジありは、元の通貨が何でも円100%（ヘッジなしは対象外）
       if (has("ヘッジあり","ヘッジ有り","ヘッジ付き","ヘッジ付","為替ヘッジ有","HEDGED")) return {"JPY":100};
       if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP")) return {"暗号資産":100};
+      // 現金は建て通貨そのまま（ユーロ預金・ユーロ建てMMFはユーロ100%。
+      // 欧州株内訳は株式名の場合だけ使う。「MMF」だけの登録は円100%）
+      if (cls.assetClass === "現金") {
+        if (has("ユーロ","EUR") || cls.currency === "EUR") return {"EUR":100};
+        if (has("ドル","USD","外貨") || cls.currency === "USD") return {"USD":100};
+        return {"JPY":100};
+      }
       if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","VT","2559")) return Object.assign({}, CUR_EXP_WORLD);
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
-      if (has("先進国","VEA","2513")) return Object.assign({}, CUR_EXP_DEVELOPED);
+      if (has("VEA")) return Object.assign({}, CUR_EXP_VEA);
+      if (has("先進国","2513")) return Object.assign({}, CUR_EXP_DEVELOPED);
       if (has("新興国","VWO","エマージング")) return {"その他":100};
       if (has("米国債","アメリカ国債","米国国債","トレジャリー","AGG","BND","BNDX","TLT")) return {"USD":100};
       if (has("NASDAQ","ナスダック","QQQ","S&P","Ｓ＆Ｐ","VYM","VOO","VTI","SPY","IVV","全米","米国","アメリカ","NYダウ","ダウ","SOXX","テクノロジー","半導体","ヘルスケア","医療","バイオ")) return {"USD":100};
-      if (has("TOPIX","日経","日本株","日本株式","1306","個人向け国債","国債")) return {"JPY":100};
+      if (has("TOPIX","日経","日本株","日本株式","1306","1489","個人向け国債","国債")) return {"JPY":100};
+      // REIT：世界・米国・海外REITは米ドル、J-REIT等は円
+      if (has("世界REIT","米国REIT","海外REIT","グローバルREIT")) return {"USD":100};
+      if (has("REIT","リート","1343")) return {"JPY":100};
       if (has("ユーロ","EUR")) return Object.assign({}, CUR_EXP_EUROPE);
       switch (cls.assetClass) {
         case "国債": return {"JPY":100};
@@ -1514,7 +1569,7 @@
       return '<section class="card"><h2>通貨別の割合（実質エクスポージャー・円換算）</h2><div class="donut-flex">' +
         donutSVG(slices, 168, fmtYen(total), "総資産") +
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
-        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・その他約23%（2026年11月末の指数構成）、全米株式は米ドル100%、VGK等の欧州株はユーロ約45%・英ポンド約24%・スイスフラン約15%・その他約16%、為替ヘッジありは円100%）。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションでは、ヘッジなしのゴールドはドル円レートに連動し、ヘッジありは為替で動きません）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。</p></section>';
+        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%（2026年11月末の指数構成）、全米株式は米ドル100%、VGK等の欧州株はユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国を除く先進国株）は円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ）は米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジありは円100%、年金は全世界株式として推定）。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションでは、ヘッジなしのゴールドはドル円レートに連動し、ヘッジありは為替で動きません）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。「MMF」だけの登録は円100%として集計するので、外貨建ての場合は商品名に通貨名（ドル・ユーロ等）を入れてください。</p></section>';
     }
 
     // ------------------------------------------------------------------
@@ -1582,13 +1637,14 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。ゴールドは為替シミュレーションでは、ヘッジなしはドル円連動、ヘッジありは為替で動かない前提です。</p></details>';
+          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。ゴールドは為替シミュレーションでは、ヘッジなしはドル円連動、ヘッジありは為替で動かない前提です。内訳は2026年11月末の指数構成に基づく概算で、年金は全世界株式として推定しています。「MMF」だけの登録は円100%として集計するので、外貨建ての場合は商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
             '<div style="flex:1 1 220px">' + sliceListHTML(mix.slices) + "</div></div>" +
             '<details class="compact-details"><summary>集計の前提</summary><p class="note">割合は投資総資産（' + fmtYen(mix.investedTotal) + '＝現金クラスを除いた合計）に対する比率です。' +
-            (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は対象外、国債は「債券」分野に含めています。" : "") + "</p></details>"
+            (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は対象外、国債は「債券」分野に含めています。" : "") +
+            "分野内訳は2026年11月末の指数構成に基づく概算で、消費財は一般消費財と生活必需品の合算です。年金は全世界株式として推定しています。</p></details>"
           : '<p class="dim" style="font-size:14px;margin:0">分野に割り当てられる資産がまだありません。</p>';
       } else {
         body = '<div class="donut-flex">' + donutSVG(byClass, 168, fmtYen(total), "総資産") +
@@ -1748,13 +1804,13 @@
         warn.push("実質通貨は米ドルが " + fmtPct(usd.pct) + "（" + fmtYen(usd.value) + "）と80%以上に集中。円高が進むと円換算の総資産が大きく目減りしやすい（影響は「暴落・為替」タブで試算できる）。");
       } else if (topCur && topCur.pct >= 80) {
         warn.push("実質通貨は「" + topCur.name + "」が " + fmtPct(topCur.pct) + "（" + fmtYen(topCur.value) + "）と80%以上に集中している。");
+      } else if (usd && usd.pct >= 60) {
+        warn.push("実質通貨は米ドルが " + fmtPct(usd.pct) + "（" + fmtYen(usd.value) + "）とやや高め。円高局面では円換算額が下がりやすい点は意識しておきたい。");
       } else if (topCur) {
-        var spread = byCurrency.filter(function(s){ return s.pct >= 5; }).length;
+        var spread = byCurrency.filter(function(s){ return s.pct >= 5 && s.name !== "その他"; }).length;
         if (spread >= 3) {
           good.push("実質通貨は最大でも「" + topCur.name + "」の " + fmtPct(topCur.pct) + " で、" + spread + "つの区分に5%以上ずつ分散している" +
             (usd && eur && jpy ? "（円 " + fmtPct(jpy.pct) + "／米ドル " + fmtPct(usd.pct) + "／ユーロ " + fmtPct(eur.pct) + "）。" : "。"));
-        } else if (usd && usd.pct >= 60) {
-          warn.push("実質通貨は米ドルが " + fmtPct(usd.pct) + "（" + fmtYen(usd.value) + "）とやや高め。円高局面では円換算額が下がりやすい点は意識しておきたい。");
         }
       }
 
@@ -1936,7 +1992,7 @@
         L.push("・記録は合計 " + snaps.length + "件");
       }
       L.push("");
-      L.push("※分野・実質通貨の内訳は推定値ベースです。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションではヘッジなしはドル円連動、ヘッジありは不変）。気になる点や聞きたいことがあれば、この下に書き足してください。");
+      L.push("※分野・実質通貨の内訳は2026年11月末の指数構成に基づく概算（推定値ベース）です。消費財は一般消費財と生活必需品の合算、年金は全世界株式として推定しています。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションではヘッジなしはドル円連動、ヘッジありは不変）。気になる点や聞きたいことがあれば、この下に書き足してください。");
       return L.join("\n");
     }
     function copyAiSummary() {
@@ -2464,7 +2520,7 @@
           '<p class="small dim" style="margin:0 0 6px">クイック選択：</p><div class="chips">' + quickRates.map(function(q) {
             return '<button type="button" class="chip" data-fx-quick="' + q + '" aria-pressed="' + (Number(simState.fxTargetRate) === q) + '">' + q + "円</button>";
           }).join("") + "</div>" +
-          '<p class="note" style="margin:10px 0 0">前提：各資産を通貨エクスポージャーの内訳（実質）で按分して再評価します。円（JPY）部分は変わらず、米ドル（USD）部分はドル円の変動率（目標レート ÷ 現在の想定レート − 1）で増減し、ユーロ（EUR）・英ポンド・スイスフラン・その他の部分もドル円と同じ変動率で動く前提の簡易試算です（実際の他通貨レートはドル円と連動しない場合があります）。ゴールドは表示上は別枠ですが、ヘッジなしはドル建て金価格×ドル円で円換算額が決まるためドル円に連動し、ヘッジありは為替で動きません。内訳は「資産」タブの編集画面で変更できます。</p>';
+          '<p class="note" style="margin:10px 0 0">前提：各資産を通貨エクスポージャーの内訳（実質）で按分して再評価します。円（JPY）部分は変わらず、米ドル（USD）部分はドル円の変動率（目標レート ÷ 現在の想定レート − 1）で増減し、ユーロ（EUR）・英ポンド・スイスフラン・暗号資産・その他の部分もドル円と同じ変動率で動く前提の簡易試算です（暗号資産の円換算額もドル建て価格×ドル円で決まるため）（実際の他通貨レートはドル円と連動しない場合があります）。ゴールドは表示上は別枠ですが、ヘッジなしはドル建て金価格×ドル円で円換算額が決まるためドル円に連動し、ヘッジありは為替で動きません。内訳は「資産」タブの編集画面で変更できます。</p>';
       }
       html += "</div>";
       html += '<div id="simResult" style="margin-top:18px;border-top:1px solid var(--border);padding-top:18px"></div>';
@@ -2502,7 +2558,7 @@
           '<div class="cmp-bar-track"><div class="cmp-bar-fill" style="background:' + colorFor(c.name, i) + ";width:" + wA.toFixed(1) + '%"></div></div></div></div>';
       }).join("") + "</div>";
       html += '<p class="note" style="margin-top:12px">左のグレーのバーが現在、右の色付きバーがシミュレーション後の金額です（' + (isFx ? "通貨区分" : "クラス") + '間で同じ物差し）。</p>' +
-        (isFx ? '<p class="note" style="margin-top:6px">通貨別の金額は実質エクスポージャーで按分したものです。ユーロ・英ポンド・スイスフラン・ゴールド（ヘッジなし）・その他の部分もドル円と同じ変動率で動く前提で、円部分とヘッジありゴールドは変動しません。</p>' : "");
+        (isFx ? '<p class="note" style="margin-top:6px">通貨別の金額は実質エクスポージャーで按分したものです。ユーロ・英ポンド・スイスフラン・ゴールド（ヘッジなし）・暗号資産・その他の部分もドル円と同じ変動率で動く前提で、円部分とヘッジありゴールドは変動しません。</p>' : "");
       box.innerHTML = html;
     }
 
