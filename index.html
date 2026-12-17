@@ -1242,7 +1242,19 @@
     var state = null;
     function newId() { return "id-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36); }
     function blankState() {
-      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: defaultFire() };
+      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: defaultFire(), lastExportedAt: null };
+    }
+    // ISO日時文字列として妥当なら正規化して返し、そうでなければ null。
+    function sanitizeIsoDate(v) {
+      if (typeof v !== "string" || !v) return null;
+      var t = Date.parse(v);
+      return Number.isFinite(t) ? new Date(t).toISOString() : null;
+    }
+    function newerIso(a, b) {
+      var ta = a ? Date.parse(a) : NaN, tb = b ? Date.parse(b) : NaN;
+      if (!Number.isFinite(ta)) return Number.isFinite(tb) ? b : null;
+      if (!Number.isFinite(tb)) return a;
+      return tb > ta ? b : a;
     }
     // ---- Tolerant field picking for imports from other editions ----
     // The full-stack (Muse) edition and the old Lovable edition do not
@@ -1380,8 +1392,10 @@
         });
       }
       var idPick = pickField(a, ["id"]);
+      var updPick = pickField(a, ["updatedAt","lastUpdatedAt","updated_at","lastUpdated","更新日","最終更新日"]);
       return {
         id: idPick.found && typeof idPick.value === "string" && /^[A-Za-z0-9_-]+$/.test(idPick.value) ? idPick.value : newId(),
+        updatedAt: updPick.found ? sanitizeIsoDate(updPick.value) : null,
         name: name,
         assetClass: assetClass,
         currency: currency,
@@ -1480,6 +1494,7 @@
         s.guard = sanitizeGuard(c.guard);
         s.cashLock = sanitizeCashLock(c.cashLock, s.guard);
         s.fire = sanitizeFire(c.fire || c.fireSettings || c.fireConfig);
+        s.lastExportedAt = sanitizeIsoDate(c.lastExportedAt) || sanitizeIsoDate(c.exportedAt);
         return s;
       }
       return null;
@@ -1906,6 +1921,58 @@
       }
       return '<section class="card"><h2>内訳</h2><div class="bd-switch" role="tablist" aria-label="内訳の種類">' + btns + "</div>" + body + "</section>";
     }
+    // ---- バックアップ・記録の鮮度表示 ----
+    // 日付は日本時間で「○月○日」（年が違うときだけ年も付ける）。
+    function fmtMonthDayJst(iso) {
+      var d = new Date(iso);
+      var opts = { timeZone: "Asia/Tokyo", month: "long", day: "numeric" };
+      var yearNow = new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric" });
+      var yearD = d.toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric" });
+      if (yearNow !== yearD) opts.year = "numeric";
+      return d.toLocaleDateString("ja-JP", opts);
+    }
+    function daysSinceIso(iso) {
+      var t = Date.parse(iso);
+      return Number.isFinite(t) ? Math.floor((Date.now() - t) / 86400000) : null;
+    }
+    function freshnessInfo() {
+      var snaps = sortedSnapshots();
+      var lastRecordAt = snaps.length > 0 ? snaps[snaps.length - 1].recordedAt : null;
+      var lastExportedAt = sanitizeIsoDate(state.lastExportedAt);
+      var recDays = lastRecordAt ? daysSinceIso(lastRecordAt) : null;
+      var expDays = lastExportedAt ? daysSinceIso(lastExportedAt) : null;
+      return {
+        lastRecordAt: lastRecordAt, lastExportedAt: lastExportedAt,
+        recordStale: !lastRecordAt || (recDays !== null && recDays >= 90),
+        exportStale: !lastExportedAt || (expDays !== null && expDays >= 90)
+      };
+    }
+    // 概要・記録データタブ共通の鮮度1行＋条件付きの控えめな促し。
+    function freshnessHTML(inDataTab) {
+      var f = freshnessInfo();
+      var line = "最終記録 " + (f.lastRecordAt ? fmtMonthDayJst(f.lastRecordAt) : "なし") +
+        "／最終書き出し " + (f.lastExportedAt ? fmtMonthDayJst(f.lastExportedAt) : "未実施");
+      var html = '<p class="small dim num" style="margin:12px 0 0">' + esc(line) + "</p>";
+      if (f.exportStale) {
+        html += '<p class="small" style="margin:6px 0 0;color:var(--accent-strong)">' +
+          (f.lastExportedAt
+            ? "最後の書き出しから90日以上たっています。バックアップの書き出しをおすすめします。"
+            : "バックアップの書き出しをおすすめします。") +
+          (inDataTab ? "" : ' <button type="button" data-action="go-data" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:5px 11px;font-size:13px;font-weight:700">記録・データタブへ →</button>') +
+          "</p>";
+      }
+      // 記録なしの案内は概要・推移カードに既にあるため、ここでは
+      // 「記録はあるが90日以上前」の場合（と記録データタブでの未記録）だけ促す。
+      if (f.recordStale && (f.lastRecordAt || inDataTab)) {
+        html += '<p class="small" style="margin:6px 0 0;color:var(--accent-strong)">' +
+          (f.lastRecordAt
+            ? "記録が90日以上前です。そろそろ記録しておくのがおすすめです。"
+            : "まだ記録がありません。概要タブで記録できます。") +
+          (inDataTab && !f.lastRecordAt ? ' <button type="button" data-action="go-dashboard" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:5px 11px;font-size:13px;font-weight:700">概要タブへ →</button>' : "") +
+          "</p>";
+      }
+      return html;
+    }
     function dashboardHTML() {
       var holdings = state.assets;
       if (holdings.length === 0) {
@@ -1960,6 +2027,7 @@
       html += '<div style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
         '<button type="button" class="btn-primary" data-action="record-snapshot">今の資産を記録する</button>' +
         '<span class="small dim" id="snapFeedback" role="status">' + esc(snapFeedbackMsg) + '</span></div>';
+      html += freshnessHTML(false);
       html += "</section>";
 
       html += breakdownCardHTML(holdings, total, byClass, byCurrency, mix);
@@ -2447,6 +2515,7 @@
               (topExp ? '<span class="tag">実質通貨 <b>' + esc(topExp) + "</b></span>" : "") +
               "<span class=\"tag\">分野 <b>" + esc(h.sector) + "</b></span>" +
               (topMix ? '<span class="tag">内訳 ' + esc(topMix) + "</span>" : "") +
+              '<span class="tag">' + (h.updatedAt ? "更新 " + esc(fmtMonthDayJst(h.updatedAt)) : "更新日不明") + "</span>" +
             "</div>" +
             '<div class="asset-actions">' +
               '<button type="button" class="btn-ghost" data-action="edit-asset" data-id="' + esc(h.id) + '">編集</button>' +
@@ -2680,7 +2749,8 @@
       var curWeights = (formState.curTouched || formState.curFromEstimate) ? curMix : formState.storedCurWeights;
       var data = {
         name: name, assetClass: formState.cls.assetClass, currency: formState.cls.currency,
-        sector: formState.cls.sector, sectorWeights: weights, currencyWeights: curWeights, valueJpy: value
+        sector: formState.cls.sector, sectorWeights: weights, currencyWeights: curWeights, valueJpy: value,
+        updatedAt: new Date().toISOString()
       };
       if (formState.mode === "edit") {
         var idx = state.assets.findIndex(function(a){ return a.id === formState.id; });
@@ -3092,6 +3162,7 @@
       html += "</section>";
       html += '<section class="card"><h2>データの書き出し・読み込み</h2>' +
         '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・記録・目標配分・FIREの条件を、まとめてJSONファイルに書き出せます。Muse上の資産ダッシュボードで書き出したJSONも、そのまま読み込めます（形式は共通です）。読み込む前に置き換え内容を確認し、読み込み後は「元に戻す」で直前の状態へ1回だけ戻せます。ファイルにない項目（記録・目標・FIRE条件・ロック分など）は現在の設定を保持します。</p>' +
+        freshnessHTML(true) +
         '<div class="btn-row"><button type="button" class="btn-primary" data-action="export-json">JSONを書き出す</button>' +
         '<button type="button" class="btn-ghost" data-action="import-json">JSONを読み込む</button>' +
         '<input type="file" id="importFile" accept="application/json,.json" class="hidden" aria-label="読み込むJSONファイル"></div>' +
@@ -3104,11 +3175,15 @@
       return html;
     }
     function exportJSON() {
+      var nowIso = new Date().toISOString();
       var data = {
         version: 1,
-        exportedAt: new Date().toISOString(),
+        exportedAt: nowIso,
+        lastExportedAt: nowIso,
         assets: state.assets.map(function(h) {
-          return { name: h.name, assetClass: h.assetClass, currency: h.currency, sector: h.sector, sectorWeights: h.sectorWeights, currencyWeights: h.currencyWeights, valueJpy: h.valueJpy };
+          var out = { name: h.name, assetClass: h.assetClass, currency: h.currency, sector: h.sector, sectorWeights: h.sectorWeights, currencyWeights: h.currencyWeights, valueJpy: h.valueJpy };
+          if (h.updatedAt) out.updatedAt = h.updatedAt;
+          return out;
         }),
         snapshots: state.snapshots.map(function(s) {
           return { totalJpy: s.totalJpy, breakdown: s.breakdown, recordedAt: s.recordedAt };
@@ -3129,6 +3204,9 @@
       a.click();
       a.remove();
       setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+      state.lastExportedAt = nowIso;
+      saveState();
+      render();
     }
     function importContainers(parsed) {
       var out = [];
@@ -3215,18 +3293,31 @@
       var taObj = findImportedObject(parsed, ["targetAmounts"]);
       var lockFound = findImportedArray(parsed, ["cashLock"]);
       var guardVal = guardObj ? sanitizeGuard(guardObj) : null;
+      var lastExportedAt = null;
+      importContainers(parsed).forEach(function(c) {
+        lastExportedAt = newerIso(lastExportedAt, sanitizeIsoDate(c.lastExportedAt) || sanitizeIsoDate(c.exportedAt));
+      });
       return {
         assets: assets, snapshots: snaps, targets: targets,
         targetAmounts: taObj ? sanitizeTargetAmounts(taObj) : null,
         guard: guardVal,
         cashLock: lockFound ? sanitizeCashLock(lockFound.list, guardVal || (state && state.guard)) : null,
         fire: fireObj ? sanitizeFire(fireObj) : null,
+        lastExportedAt: lastExportedAt,
         skipped: skipped, totalJpy: totalOf(assets), sourceKey: found.key
       };
     }
     function applyImportData(data) {
       // 置き換え前の状態を1世代保持し、「元に戻す」で戻せるようにする。
       try { localStorage.setItem(LS_PRE_IMPORT_KEY, JSON.stringify(state)); } catch (e) {}
+      // 更新日は同名資産について現在の値とファイルの値の新しい方を残す。
+      var updByName = {};
+      (state.assets || []).forEach(function(h) {
+        if (h.updatedAt) updByName[h.name] = newerIso(updByName[h.name] || null, h.updatedAt);
+      });
+      data.assets.forEach(function(h) {
+        h.updatedAt = newerIso(h.updatedAt || null, updByName[h.name] || null);
+      });
       state = {
         assets: data.assets,
         snapshots: data.snapshots !== null ? data.snapshots : state.snapshots,
@@ -3234,7 +3325,8 @@
         targetAmounts: data.targetAmounts !== null ? data.targetAmounts : state.targetAmounts,
         guard: data.guard !== null ? data.guard : state.guard,
         cashLock: data.cashLock !== null ? data.cashLock : state.cashLock,
-        fire: data.fire !== null ? data.fire : state.fire
+        fire: data.fire !== null ? data.fire : state.fire,
+        lastExportedAt: newerIso(sanitizeIsoDate(state.lastExportedAt), data.lastExportedAt || null)
       };
       recoveryPending = false;
       saveState();
@@ -3582,6 +3674,7 @@
       if (action === "go-assets") goTab("assets");
       else if (action === "go-dashboard") goTab("dashboard");
       else if (action === "go-fire") goTab("fire");
+      else if (action === "go-data") goTab("data");
       else if (action === "record-snapshot") recordSnapshot(document.getElementById("snapFeedback"));
       else if (action === "add-asset") openForm(null);
       else if (action === "edit-asset") {
