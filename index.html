@@ -371,7 +371,7 @@
       "消費財":"#d98a94","資本財":"#8496ab","エネルギー":"#df9c4a","素材":"#b08d63",
       "公益事業":"#a8c69f","分散":"#9aa7b1",
       "JPY":"#7ba05b","USD":"#527ca3","EUR":"#8d84b8","GBP":"#c08d4e","CHF":"#b56a7a","AUD":"#5fa39a",
-      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a",
+      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a","暗号資産":"#c99a3c",
       "円（JPY）":"#7ba05b","米ドル（USD）":"#527ca3","ユーロ（EUR）":"#8d84b8"
     };
     var PALETTE = ["#527ca3","#7ba05b","#d98a94","#8fb0d1","#c9a36a","#a8c69f","#df9c4a","#5fa39a","#8496ab","#b08d63","#8d84b8","#aeb4ba"];
@@ -612,7 +612,7 @@
     // どの通貨へさらされているか。初期値は商品名・種類からの推定で、
     // 資産ごとに currencyWeights を保存すればそちらが優先される。
     // ------------------------------------------------------------------
-    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","その他"];
+    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","暗号資産","その他"];
     var CUR_EXP_WORLD = {"USD":64,"EUR":8,"JPY":5,"GBP":3,"CHF":2,"その他":18};
     var CUR_EXP_DEVELOPED = {"USD":75,"EUR":10,"その他":15};
     var CUR_EXP_EUROPE = {"EUR":45,"GBP":24,"CHF":15,"その他":16};
@@ -627,7 +627,7 @@
       }
       // 為替ヘッジありは、元の通貨が何でも円100%（ヘッジなしは対象外）
       if (has("ヘッジあり","ヘッジ有り","ヘッジ付き","ヘッジ付","為替ヘッジ有","HEDGED")) return {"JPY":100};
-      if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP")) return {"その他":100};
+      if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP")) return {"暗号資産":100};
       if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","VT","2559")) return Object.assign({}, CUR_EXP_WORLD);
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
       if (has("先進国","VEA","2513")) return Object.assign({}, CUR_EXP_DEVELOPED);
@@ -642,7 +642,7 @@
         case "現金": return cls.currency === "USD" ? {"USD":100} : cls.currency === "EUR" ? {"EUR":100} : cls.currency === "JPY" ? {"JPY":100} : {"その他":100};
         case "年金": return Object.assign({}, CUR_EXP_WORLD);
         case "コモディティ": return {"USD":100};
-        case "暗号資産": return {"その他":100};
+        case "暗号資産": return {"暗号資産":100};
       }
       if (cls.currency === "USD") return {"USD":100};
       if (cls.currency === "EUR") return Object.assign({}, CUR_EXP_EUROPE);
@@ -1451,7 +1451,7 @@
     // listed (even at ¥0) so the split is readable at a glance.
     function currencyDisplaySlices(holdings) {
       var total = totalOf(holdings);
-      var buckets = { JPY: 0, USD: 0, EUR: 0, GBP: 0, CHF: 0, OTHER: 0 };
+      var buckets = { JPY: 0, USD: 0, EUR: 0, GBP: 0, CHF: 0, CRYPTO: 0, OTHER: 0 };
       holdings.forEach(function(h) {
         var exp = effectiveCurrencyExposure(h);
         buckets.JPY += h.valueJpy * (exp.JPY || 0) / 100;
@@ -1459,6 +1459,7 @@
         buckets.EUR += h.valueJpy * (exp.EUR || 0) / 100;
         buckets.GBP += h.valueJpy * (exp.GBP || 0) / 100;
         buckets.CHF += h.valueJpy * (exp.CHF || 0) / 100;
+        buckets.CRYPTO += h.valueJpy * (exp["暗号資産"] || 0) / 100;
         buckets.OTHER += h.valueJpy * (exp["その他"] || 0) / 100;
       });
       function pct(v) { return total > 0 ? v / total * 100 : 0; }
@@ -1468,6 +1469,7 @@
         { name: "ユーロ（EUR）", value: buckets.EUR, pct: pct(buckets.EUR) },
         { name: "英ポンド（GBP）", value: buckets.GBP, pct: pct(buckets.GBP) },
         { name: "スイスフラン（CHF）", value: buckets.CHF, pct: pct(buckets.CHF) },
+        { name: "暗号資産", value: buckets.CRYPTO, pct: pct(buckets.CRYPTO) },
         { name: "その他", value: buckets.OTHER, pct: pct(buckets.OTHER) }
       ];
     }
