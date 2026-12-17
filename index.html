@@ -479,8 +479,13 @@
       taxEnabled: true, sideBurdenRatePct: 20,
       nisaPct: 50, gainSharePct: 50, withdrawalTaxPct: 20.315,
       postRetirementBurden: 400000,
+      burdenReductionAge: 60, burdenReductionAnnual: 200000,
       longevityAge: 100,
-      pensionEnabled: true, pensionAnnual: 1300000, pensionStartAge: 65
+      pensionEnabled: true, pensionAnnual: 1300000, pensionStartAge: 65,
+      pensionBaseAge: 65, pensionEarlyRatePct: 0.4, pensionLateRatePct: 0.7,
+      pensionInflationDeductionPct: 0.5,
+      sensSpendingDelta: 500000, sensSavingDelta: 50000,
+      sensInflationPct: 2, sensBadInflationDeltaPct: 1, sensSideEndAge: 65
     };
     function defaultFire() {
       var f = Object.assign({}, DEFAULT_FIRE);
@@ -490,15 +495,17 @@
     }
 
     var CRASH_SCENARIOS = [
+      // drops は下落率（正＝下落、負＝上昇）。底までの動きを想定し、
+      // 史実で上昇したクラスはマイナスの下落率＝プラス表示にする。
       { id:"lehman", name:"リーマンショック級",
-        note:"2008年金融危機の目安。円換算ベースのストレス想定（円高込み）。債券・国債は当時買われたため下落なし",
-        drops:{"株式":55,"債券":0,"国債":0,"不動産":30,"コモディティ":10,"現金":0,"暗号資産":75,"年金":50,"その他":30} },
+        note:"2008年金融危機の底までの目安。円換算ベース（円高込み）。債券・国債は買われて上昇したためプラス",
+        drops:{"株式":55,"債券":-5,"国債":-5,"不動産":50,"コモディティ":30,"現金":0,"暗号資産":75,"年金":50,"その他":30} },
       { id:"it", name:"ITバブル崩壊級",
-        note:"2000〜2002年の下落目安。円換算ベースのストレス想定。債券・コモディティは当時上昇のため下落なし",
-        drops:{"株式":50,"債券":0,"国債":0,"不動産":20,"コモディティ":0,"現金":0,"暗号資産":80,"年金":45,"その他":30} },
+        note:"2000〜2002年の底までの目安。円換算ベース。債券・国債・不動産・コモディティは上昇したためプラス",
+        drops:{"株式":50,"債券":-15,"国債":-10,"不動産":-10,"コモディティ":-15,"現金":0,"暗号資産":80,"年金":45,"その他":30} },
       { id:"corona", name:"コロナショック級",
-        note:"2020年2〜3月の急落目安。円換算ベースのストレス想定",
-        drops:{"株式":35,"債券":3,"国債":0,"不動産":15,"コモディティ":10,"現金":0,"暗号資産":50,"年金":30,"その他":20} }
+        note:"2020年2〜3月の底までの目安。円換算ベース。国債は上昇したためプラス",
+        drops:{"株式":35,"債券":3,"国債":-2,"不動産":40,"コモディティ":15,"現金":0,"暗号資産":50,"年金":30,"その他":20} }
     ];
 
     // ------------------------------------------------------------------
@@ -907,29 +914,38 @@
       var gainPct = enabled ? clampPct(s.gainSharePct == null ? 50 : s.gainSharePct) : 0;
       var wTaxPct = enabled ? clampPct(s.withdrawalTaxPct == null ? 20.315 : s.withdrawalTaxPct) : 0;
       var dragRate = enabled ? (1 - nisaPct / 100) * (gainPct / 100) * (wTaxPct / 100) : 0;
-      var burden = enabled ? Math.max(0, Number(s.postRetirementBurden) || 0) : 0;
+      var burden = enabled ? clampRange(s.postRetirementBurden, 0, 1000000000, 400000) : 0;
+      var burdenReductionAge = Math.round(clampRange(s.burdenReductionAge, 0, 120, 60));
+      var burdenReductionAnnual = enabled ? clampRange(s.burdenReductionAnnual, 0, 100000000, 200000) : 0;
       var sideGross = Math.max(0, Number(s.sideIncome) || 0);
       var sideNet = sideGross * (1 - sideRate / 100);
       return {
         enabled: enabled, sideBurdenRatePct: sideRate,
         nisaPct: nisaPct, nonNisaPct: 100 - nisaPct, gainSharePct: gainPct, withdrawalTaxPct: wTaxPct,
         dragRate: dragRate, netFactor: 1 - dragRate,
-        burden: burden, sideGross: sideGross, sideNet: sideNet
+        burden: burden, burdenReductionAge: burdenReductionAge,
+        burdenReductionAnnual: burdenReductionAnnual,
+        sideGross: sideGross, sideNet: sideNet
       };
     }
-    // 公的年金：65歳時点の見込み年額を、受給開始年齢で自動調整する。
-    // 繰上げは1か月あたり−0.4%（60歳で−24%）、繰下げは1か月あたり
-    // ＋0.7%（70歳で＋42%、75歳で＋84%）。年金額は手取り想定の入力とし、
+    // 公的年金：基準年齢（初期値65歳）時点の見込み年額を、受給開始年齢で
+    // 自動調整する。繰上げ・繰下げの1か月あたりの率は入力可（初期値は
+    // 繰上げ−0.4%、繰下げ＋0.7%）。年金額は手取り想定の入力とし、
     // 年金自体への課税は別途計算しない。
     function firePensionParams(s) {
       var enabled = !!s.pensionEnabled;
-      var base = enabled ? Math.max(0, Number(s.pensionAnnual) || 0) : 0;
-      var startAge = Math.round(Number(s.pensionStartAge) || 65);
-      startAge = Math.min(75, Math.max(60, startAge));
-      var months = (startAge - 65) * 12;
-      var factor = months < 0 ? 1 + months * 0.004 : 1 + months * 0.007;
+      var base = enabled ? clampRange(s.pensionAnnual, 0, 1000000000, 1300000) : 0;
+      var startAge = Math.round(clampRange(s.pensionStartAge, 60, 75, 65));
+      var baseAge = Math.round(clampRange(s.pensionBaseAge, 60, 75, 65));
+      var earlyRatePct = clampRange(s.pensionEarlyRatePct, 0, 5, 0.4);
+      var lateRatePct = clampRange(s.pensionLateRatePct, 0, 5, 0.7);
+      var inflationDeductionPct = clampRange(s.pensionInflationDeductionPct, -20, 30, 0.5);
+      var months = (startAge - baseAge) * 12;
+      var factor = Math.max(0, months < 0 ? 1 + months * earlyRatePct / 100 : 1 + months * lateRatePct / 100);
       return {
-        enabled: enabled, baseAnnual: base, startAge: startAge,
+        enabled: enabled, baseAnnual: base, startAge: startAge, baseAge: baseAge,
+        earlyRatePct: earlyRatePct, lateRatePct: lateRatePct,
+        inflationDeductionPct: inflationDeductionPct,
         months: months, factor: factor, adjustedAnnual: base * factor
       };
     }
@@ -957,9 +973,9 @@
       var s = Object.assign({}, DEFAULT_FIRE, src || {});
       s.currentAge = Math.round(clampRange(s.currentAge, 0, 100, 32));
       s.longevityAge = Math.round(clampRange(s.longevityAge, 0, 120, 100));
-      s.monthlySaving = Math.max(0, Number(s.monthlySaving) || 0);
-      s.annualSpending = Math.max(0, Number(s.annualSpending) || 0);
-      s.sideIncome = Math.max(0, Number(s.sideIncome) || 0);
+      s.monthlySaving = clampRange(s.monthlySaving, 0, 1000000000, 0);
+      s.annualSpending = clampRange(s.annualSpending, 0, 1000000000, 0);
+      s.sideIncome = clampRange(s.sideIncome, 0, 1000000000, 0);
       s.sideIncomeEndAge = Math.round(clampRange(s.sideIncomeEndAge, 0, 100, 60));
       s.withdrawalRatePct = clampRange(s.withdrawalRatePct, 0, 100, 4);
       s.inflationPct = clampRange(s.inflationPct, -20, 30, 0);
@@ -982,17 +998,41 @@
       });
       s.expectedReturns = er;
       s.expectedTargetPct = clampRange(s.expectedTargetPct, -20, 30, DEFAULT_EXPECTED_TARGET_PCT);
+      s.sideBurdenRatePct = clampRange(s.sideBurdenRatePct, 0, 100, 20);
+      s.nisaPct = clampRange(s.nisaPct, 0, 100, 50);
+      s.gainSharePct = clampRange(s.gainSharePct, 0, 100, 50);
+      s.withdrawalTaxPct = clampRange(s.withdrawalTaxPct, 0, 100, 20.315);
+      s.postRetirementBurden = clampRange(s.postRetirementBurden, 0, 1000000000, 400000);
+      s.burdenReductionAge = Math.round(clampRange(s.burdenReductionAge, 0, 120, 60));
+      s.burdenReductionAnnual = clampRange(s.burdenReductionAnnual, 0, 100000000, 200000);
+      s.pensionAnnual = clampRange(s.pensionAnnual, 0, 1000000000, 1300000);
+      s.pensionStartAge = Math.round(clampRange(s.pensionStartAge, 60, 75, 65));
+      s.pensionBaseAge = Math.round(clampRange(s.pensionBaseAge, 60, 75, 65));
+      s.pensionEarlyRatePct = clampRange(s.pensionEarlyRatePct, 0, 5, 0.4);
+      s.pensionLateRatePct = clampRange(s.pensionLateRatePct, 0, 5, 0.7);
+      s.pensionInflationDeductionPct = clampRange(s.pensionInflationDeductionPct, -20, 30, 0.5);
+      s.sensSpendingDelta = clampRange(s.sensSpendingDelta, 0, 100000000, 500000);
+      s.sensSavingDelta = clampRange(s.sensSavingDelta, 0, 10000000, 50000);
+      s.sensInflationPct = clampRange(s.sensInflationPct, -20, 30, 2);
+      s.sensBadInflationDeltaPct = clampRange(s.sensBadInflationDeltaPct, -10, 20, 1);
+      s.sensSideEndAge = Math.round(clampRange(s.sensSideEndAge, 0, 100, 65));
+      s.crashEnabled = !!s.crashEnabled;
+      s.taxEnabled = s.taxEnabled !== false;
+      s.pensionEnabled = s.pensionEnabled !== false;
       return s;
     }
     function fireClassReturns(s) { return normalizeFireSettings(s).classReturns; }
-    // 退職後の公的負担：60歳以降は国民年金保険料相当（年20万円）を差し引く。
+    // 退職後の公的負担：減額開始年齢（初期値60歳）以降は、国民年金保険料
+    // 相当（初期値 年20万円、入力可）を差し引く。
     function fireBurdenAt(tax, age) {
       if (!tax.enabled) return 0;
-      return Math.max(0, tax.burden - (age >= 60 ? 200000 : 0));
+      var reductionAge = tax.burdenReductionAge == null ? 60 : tax.burdenReductionAge;
+      var reduction = tax.burdenReductionAnnual == null ? 200000 : tax.burdenReductionAnnual;
+      return Math.max(0, tax.burden - (age >= reductionAge ? reduction : 0));
     }
     // その年（現在から y 年後）に必要な「額面の取り崩し額」。
     // 生活費・公的負担・パート手取りはインフレ率で膨らませ、年金は
-    // マクロ経済スライド分としてインフレ率−0.5%で調整する。
+    // マクロ経済スライド分（初期値0.5%、入力可）を引いた率で調整する。
     // パート収入は終了年齢（初期値60歳）以降は差し引かない。
     function fireGrossAt(s, tax, g, y, side) {
       var pension = firePensionParams(s);
@@ -1000,8 +1040,9 @@
       var endAge = Math.round(clampRange(s.sideIncomeEndAge, 0, 100, 60));
       var sideNet = (side && age < endAge) ? tax.sideNet : 0;
       var baseNominal = ((Number(s.annualSpending) || 0) + fireBurdenAt(tax, age) - sideNet) * Math.pow(1 + g, y);
+      var pensionDeduction = pension.inflationDeductionPct == null ? 0.5 : pension.inflationDeductionPct;
       var pensionNominal = (pension.enabled && age >= pension.startAge)
-        ? pension.adjustedAnnual * Math.pow(Math.max(0.01, 1 + g - 0.005), y) : 0;
+        ? pension.adjustedAnnual * Math.pow(Math.max(0.01, 1 + g - pensionDeduction / 100), y) : 0;
       var netNeed = Math.max(0, baseNominal - pensionNominal);
       return netNeed / Math.max(0.001, tax.netFactor);
     }
@@ -1451,7 +1492,7 @@
     function sanitizeFire(f) {
       var out = defaultFire();
       if (f && typeof f === "object") {
-        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","sideIncomeEndAge","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","longevityAge","pensionAnnual","pensionStartAge"].forEach(function(k) {
+        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","sideIncomeEndAge","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","burdenReductionAge","burdenReductionAnnual","longevityAge","pensionAnnual","pensionStartAge","pensionBaseAge","pensionEarlyRatePct","pensionLateRatePct","pensionInflationDeductionPct","sensSpendingDelta","sensSavingDelta","sensInflationPct","sensBadInflationDeltaPct","sensSideEndAge"].forEach(function(k) {
           var v = Number(f[k]); if (Number.isFinite(v)) out[k] = v;
         });
         if (f.classReturns && typeof f.classReturns === "object") {
@@ -2496,15 +2537,17 @@
       // 税金・年金の前提（要点のみ）
       var tax = fireTaxParams(f), pen = firePensionParams(f);
       if (f.taxEnabled) {
-        L.push("・税金・社会保険料：考慮する。取り崩し課税＝取り崩し額×非NISA割合" + fmtPct(tax.nonNisaPct) + "×利益部分割合" + fmtPct(tax.gainSharePct) + "×税率" + fmtPct(tax.withdrawalTaxPct, 3) + "（実効の目減り約" + fmtPct(tax.dragRate * 100) + "、NISA分は非課税）。パート実効負担率 " + fmtPct(tax.sideBurdenRatePct) + "、退職後の公的負担は年 " + yenText(tax.burden) + " を支出に上乗せ。");
+        L.push("・税金・社会保険料：考慮する。取り崩し課税＝取り崩し額×非NISA割合" + fmtPct(tax.nonNisaPct) + "×利益部分割合" + fmtPct(tax.gainSharePct) + "×税率" + fmtPct(tax.withdrawalTaxPct, 3) + "（実効の目減り約" + fmtPct(tax.dragRate * 100) + "、NISA分は非課税）。パート実効負担率 " + fmtPct(tax.sideBurdenRatePct) + "、退職後の公的負担は年 " + yenText(tax.burden) + " を支出に上乗せ（" + tax.burdenReductionAge + "歳以降は年 " + yenText(tax.burdenReductionAnnual) + " 減額）。");
       } else {
         L.push("・税金・社会保険料：考慮しない設定。");
       }
       if (pen.enabled && pen.adjustedAnnual > 0) {
-        L.push("・公的年金：考慮する。65歳時点見込み年額 " + yenText(pen.baseAnnual) + " を受給開始 " + pen.startAge + "歳に調整した年額 " + yenText(Math.round(pen.adjustedAnnual)) + " を開始後の支出から差し引き。");
+        L.push("・公的年金：考慮する。" + pen.baseAge + "歳時点見込み年額 " + yenText(pen.baseAnnual) + " を受給開始 " + pen.startAge + "歳に調整した年額 " + yenText(Math.round(pen.adjustedAnnual)) + " を開始後の支出から差し引き（繰上げ−" + fmtPct(pen.earlyRatePct) + "/月・繰下げ＋" + fmtPct(pen.lateRatePct) + "/月、年金はインフレ率" + (pen.inflationDeductionPct >= 0 ? "−" + fmtPct(pen.inflationDeductionPct) : "＋" + fmtPct(-pen.inflationDeductionPct)) + "で調整）。");
       } else {
         L.push("・公的年金：考慮しない設定（年金なし・保守的）。");
       }
+      var sensAi = normalizeFireSettings(f);
+      L.push("・感度表の幅：支出±" + yenText(sensAi.sensSpendingDelta) + "／月積立±" + yenText(sensAi.sensSavingDelta) + "／インフレ代替 " + fmtPct(sensAi.sensInflationPct) + "／悪い方向のインフレ加算 +" + fmtPct(sensAi.sensBadInflationDeltaPct) + "／パート終了の代替 " + sensAi.sensSideEndAge + "歳。");
       var snaps = sortedSnapshots();
       if (snaps.length > 0) {
         var latest = snaps[snaps.length - 1];
@@ -3035,9 +3078,13 @@
       return { label: "ドル円 " + simState.fxCurrentRate + "円 → " + simState.fxTargetRate + "円（" + fxDirectionLabel() + "・外貨エクスポージャー " + (p >= 0 ? "+" : "−") + Math.abs(p).toFixed(1) + "%）",
                result: applyDrops(holdings, function(h){ return (1 - fxHoldingFactor(h)) * 100; }) };
     }
-    function sliderRowHTML(label, key, value, min, max) {
+    function signedPctText(v) {
+      var n = Number(v) || 0;
+      return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n) + "%";
+    }
+    function sliderRowHTML(label, key, value, min, max, signed) {
       return '<div class="slider-row"><div class="slider-head"><span>' + esc(label) + '</span>' +
-        '<span class="val num" id="sv-' + key + '">' + value + '%</span></div>' +
+        '<span class="val num" id="sv-' + key + '">' + (signed ? signedPctText(value) : value + "%") + '</span></div>' +
         '<input type="range" min="' + min + '" max="' + max + '" step="1" value="' + value + '" data-slider="' + key + '" aria-label="' + esc(label) + '"></div>';
     }
     function simulateHTML() {
@@ -3062,7 +3109,7 @@
           return '<button type="button" class="chip" data-sim-scenario="' + sc.id + '" aria-pressed="' + (simState.scenarioId === sc.id) + '">' + sc.name + "</button>";
         }).join("") + "</div>";
         var sc2 = CRASH_SCENARIOS.find(function(s){ return s.id === simState.scenarioId; });
-        if (sc2) secondary += '<p class="note" style="margin:0">' + esc(sc2.note) + "（下落率はクラス別の目安。実際の値動きとは異なります）</p>";
+        if (sc2) secondary += '<p class="note" style="margin:0">' + esc(sc2.note) + "（変動率はクラス別の目安。底までの下落を想定し、上昇したものはプラス表示。実際の値動きとは異なります）</p>";
       } else if (simState.mode === "uniform") {
         primary += '<div style="margin-top:6px">' + sliderRowHTML("一律の下落率（現金・国債は除く）", "uniform", simState.uniformPct, 0, 100) + "</div>";
       } else if (simState.mode === "custom") {
@@ -3074,8 +3121,9 @@
           simState.customScenarioId = simState.scenarioId;
         }
         var present = aggregate(holdings, "assetClass").map(function(s){ return s.name; });
-        secondary += present.map(function(c) {
-          return sliderRowHTML(c + "の下落率", "custom:" + c, Number(simState.custom[c]) || 0, 0, 100);
+        secondary += '<p class="note" style="margin:0 0 8px">底までの変動率。マイナスは下落、プラスは上昇です。</p>' + present.map(function(c) {
+          // 内部の下落率（正＝下落）を、画面では変動率（負＝下落、正＝上昇）で出す。
+          return sliderRowHTML(c + "の変動率", "custom:" + c, -(Number(simState.custom[c]) || 0), -100, 50, true);
         }).join("");
       } else if (simState.mode === "fx") {
         var quickRates = [100, 120, 140, 160, 180, 200];
@@ -3095,7 +3143,7 @@
       html += primary;
       html += '<div id="simResult" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px"></div>';
       if (secondary) {
-        var foldTitle = simState.mode === "custom" ? "クラス別の下落率を設定"
+        var foldTitle = simState.mode === "custom" ? "クラス別の変動率を設定"
           : simState.mode === "fx" ? "レートの詳細設定・前提" : "前提";
         html += '<details class="fold-inline" data-fold="sim-settings-' + simState.mode + '"' +
           foldOpenAttr("sim-settings-" + simState.mode, simState.mode === "custom") +
@@ -3156,10 +3204,11 @@
     // ------------------------------------------------------------------
     function pensionAdjustedText(pen) {
       if (!pen || !pen.enabled) return "";
-      if (pen.startAge === 65) return "受給開始は65歳のため調整なし：年額 " + fmtYen(pen.adjustedAnnual) + "（月あたり約 " + fmtYen(pen.adjustedAnnual / 12) + "）を、65歳以降の年間支出から差し引きます。";
+      var baseAge = pen.baseAge == null ? 65 : pen.baseAge;
+      if (pen.startAge === baseAge) return "受給開始は基準年齢" + baseAge + "歳のため調整なし：年額 " + fmtYen(pen.adjustedAnnual) + "（月あたり約 " + fmtYen(pen.adjustedAnnual / 12) + "）を、" + pen.startAge + "歳以降の年間支出から差し引きます。";
       var pctText = (pen.factor >= 1 ? "+" : "−") + Math.abs((pen.factor - 1) * 100).toFixed(1) + "%";
-      var kind = pen.months < 0 ? "繰上げ（1か月あたり−0.4% × " + Math.abs(pen.months) + "か月）" : "繰下げ（1か月あたり＋0.7% × " + pen.months + "か月）";
-      return kind + "で " + pctText + " 調整：65歳時点の年額 " + fmtYen(pen.baseAnnual) + " → " + pen.startAge + "歳から年額 " + fmtYen(pen.adjustedAnnual) + "（月あたり約 " + fmtYen(pen.adjustedAnnual / 12) + "）。" + pen.startAge + "歳以降の年間支出から差し引きます。";
+      var kind = pen.months < 0 ? "繰上げ（1か月あたり−" + fmtPct(pen.earlyRatePct) + " × " + Math.abs(pen.months) + "か月）" : "繰下げ（1か月あたり＋" + fmtPct(pen.lateRatePct) + " × " + pen.months + "か月）";
+      return kind + "で " + pctText + " 調整：" + baseAge + "歳時点の年額 " + fmtYen(pen.baseAnnual) + " → " + pen.startAge + "歳から年額 " + fmtYen(pen.adjustedAnnual) + "（月あたり約 " + fmtYen(pen.adjustedAnnual / 12) + "）。" + pen.startAge + "歳以降の年間支出から差し引きます。";
     }
     function fireFieldHTML(label, key, value, kind, hint) {
       return '<label class="field"><span class="flabel">' + esc(label) + "</span>" +
@@ -3179,6 +3228,7 @@
     }
     function fireHTML() {
       var f = state.fire;
+      var fNorm = normalizeFireSettings(f);
       var yen = function(v){ return v ? String(v) : ""; };
       // 結果を先頭に置き、条件・前提の設定は折りたたみに入れる。
       // 年間支出が未入力のときだけ条件欄を開いて入力を促す。
@@ -3201,12 +3251,19 @@
         fireFieldHTML("取り崩し率（%・参考）", "withdrawalRatePct", String(f.withdrawalRatePct), "pct", "参考値です。取り崩し率ベースの簡易必要額（年間取り崩し額÷この率）も併記しますが、主基準は「想定寿命まで持つ必要額」です。4%が目安。") +
         fireFieldHTML("インフレ率（年 %）", "inflationPct", String(f.inflationPct), "pct") +
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
-        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : ""),
+        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : "") +
+        '<div class="field" style="margin-top:16px"><span class="flabel">感度表「前提を変えた場合」の幅</span>' +
+        '<span class="hint">下の数値で感度表のパターンを作ります。初期値は支出±500,000円・月積立±50,000円・インフレ代替2.0%など。</span></div>' +
+        fireFieldHTML("感度表：年間支出の増減（円）", "sensSpendingDelta", String(fNorm.sensSpendingDelta), "yen") +
+        fireFieldHTML("感度表：月積立の増減（円）", "sensSavingDelta", String(fNorm.sensSavingDelta), "yen") +
+        fireFieldHTML("感度表：インフレ率の代替値（年 %）", "sensInflationPct", String(fNorm.sensInflationPct), "pct") +
+        fireFieldHTML("感度表：悪い方向のインフレ加算（%）", "sensBadInflationDeltaPct", String(fNorm.sensBadInflationDeltaPct), "pct") +
+        fireFieldHTML("感度表：パート終了年齢の代替値（歳）", "sensSideEndAge", String(fNorm.sensSideEndAge), "int"),
         !(f.annualSpending > 0));
       // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
       html += foldCardHTML("fire-expected", "平均5%目標の確認用（期待値）",
-        '<p class="note" style="margin:0 0 12px">期待値（株式7.0%など）で現在配分の加重平均を出し、平均5%目標に届くかを見る注意喚起。FIRE計算には使わず、計算はFIRE計算用リターン（保守的・株式5.0%など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
+        '<p class="note" style="margin:0 0 12px">期待値（株式' + fmtPct(expNorm.expectedReturns["株式"]) + 'など）で現在配分の加重平均を出し、平均リターン目標に届くかを見る注意喚起。FIRE計算には使わず、計算はFIRE計算用リターン（保守的・株式' + fmtPct(fireClassReturns(f)["株式"]) + 'など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
         '<p class="note" style="margin:0 0 14px" id="expectedReturnStatus">' + esc(expectedReturnStatusText()) + "</p>" +
         fireFieldHTML("平均リターン目標（年 %・初期値5.0%）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
         '<div class="field"><span class="flabel">クラス別期待値リターン（年 %）</span>' +
@@ -3224,8 +3281,10 @@
           fireFieldHTML("資産全体のNISA割合（%）", "nisaPct", String(f.nisaPct == null ? 50 : f.nisaPct), "pct", "資産全体のうちNISA保有の割合。取り崩しもこの割合でNISAから出る前提で、NISA分は非課税。") +
           fireFieldHTML("取り崩し額のうち利益部分の割合（%）", "gainSharePct", String(f.gainSharePct == null ? 50 : f.gainSharePct), "pct", "非NISA取り崩し額のうち利益（課税対象）の割合。残りは元本で非課税。") +
           fireFieldHTML("税率（%）", "withdrawalTaxPct", String(f.withdrawalTaxPct == null ? 20.315 : f.withdrawalTaxPct), "pct", "利益部分にかかる税率（譲渡益税率の目安20.315%）。") +
-          '<p class="note" style="margin:0 0 14px">NISA分は非課税。非NISA分は利益部分のみ20.315%課税。取り崩し税額＝取り崩し額×非NISA割合×利益部分割合×税率。初期値（NISA 50%・利益部分50%・税率20.315%）では実効の目減り約5.1%。必要額はその分割り増しします。</p>' +
-          fireFieldHTML("退職後の公的負担（年額・円）", "postRetirementBurden", String(f.postRetirementBurden == null ? 400000 : f.postRetirementBurden), "yen", "国保・国民年金・住民税などの年間負担額。取り崩し期の支出に上乗せ（インフレ調整あり）。60歳以降は国民年金分として年200,000円差し引き。「40万」入力可。") +
+          '<p class="note" style="margin:0 0 14px">NISA分は非課税。非NISA分は利益部分のみ課税。取り崩し税額＝取り崩し額×非NISA割合×利益部分割合×税率。現在の値（NISA ' + fmtPct(fNorm.nisaPct) + '・利益部分' + fmtPct(fNorm.gainSharePct) + '・税率' + fmtPct(fNorm.withdrawalTaxPct, 3) + '）では実効の目減り約' + fmtPct(fireTaxParams(f).dragRate * 100) + '。必要額はその分割り増しします。</p>' +
+          fireFieldHTML("退職後の公的負担（年額・円）", "postRetirementBurden", String(fNorm.postRetirementBurden), "yen", "国保・国民年金・住民税などの年間負担額。取り崩し期の支出に上乗せ（インフレ調整あり）。「40万」入力可。") +
+          fireFieldHTML("公的負担の減額開始年齢（歳）", "burdenReductionAge", String(fNorm.burdenReductionAge), "int", "初期値60歳。この年齢以降、下の減額分を差し引きます。") +
+          fireFieldHTML("公的負担の減額（年額・円）", "burdenReductionAnnual", String(fNorm.burdenReductionAnnual), "yen", "初期値200,000円。国民年金保険料相当の目安。") +
         "</div>";
       } else {
         taxBody += '<p class="note" style="margin:8px 0 0">現在は未考慮。結果は税・社会保険料を引く前です。オンにするとパート手取り換算、取り崩し課税、退職後の公的負担（国保・国民年金・住民税など）を反映します。</p>';
@@ -3233,12 +3292,16 @@
       html += foldCardHTML("fire-tax", "税金・社会保険料" + (f.taxEnabled ? "（考慮する）" : "（未考慮）"), taxBody);
       // --- 公的年金 ---
       var pen = firePensionParams(f);
-      var pensionBody = '<p class="note" style="margin:0 0 12px">受給開始後は、年間支出から年金収入を引いた分を取り崩します。年金額は手取り想定で入力（年金自体の税金は計算しません）。見込み額はねんきん定期便・ねんきんネットで確認を。初期値1,300,000円は、年収5,500,000円程度で40歳ごろまで厚生年金加入の場合の粗い目安です。</p>' +
+      var pensionBody = '<p class="note" style="margin:0 0 12px">受給開始後は、年間支出から年金収入を引いた分を取り崩します。年金額は手取り想定で入力（年金自体の税金は計算しません）。見込み額はねんきん定期便・ねんきんネットで確認を。年金額の初期値1,300,000円は、年収5,500,000円程度で40歳ごろまで厚生年金加入の場合の粗い目安です。</p>' +
         '<label class="switch-row"><input type="checkbox" data-fire-pension ' + (f.pensionEnabled ? "checked" : "") + "> 年金収入を考慮する</label>";
       if (f.pensionEnabled) {
         pensionBody += '<div style="margin-top:10px">' +
-          fireFieldHTML("年金額（65歳時点の見込み年額・手取り想定、円）", "pensionAnnual", String(f.pensionAnnual == null ? 1300000 : f.pensionAnnual), "yen", "65歳受給開始の場合の見込み年額。「130万」入力可。") +
-          fireFieldHTML("受給開始年齢（歳）", "pensionStartAge", String(f.pensionStartAge == null ? 65 : f.pensionStartAge), "int", "60〜75歳で入力可。65歳以外は年金額が自動調整されます。") +
+          fireFieldHTML("年金額（基準年齢時点の見込み年額・手取り想定、円）", "pensionAnnual", String(fNorm.pensionAnnual), "yen", "基準年齢で受給開始する場合の見込み年額。「130万」入力可。") +
+          fireFieldHTML("年金の基準年齢（歳）", "pensionBaseAge", String(fNorm.pensionBaseAge), "int", "初期値65歳。60〜75歳で入力可。") +
+          fireFieldHTML("受給開始年齢（歳）", "pensionStartAge", String(fNorm.pensionStartAge), "int", "60〜75歳で入力可。基準年齢以外は年金額が自動調整されます。") +
+          fireFieldHTML("繰上げ減額率（%/月）", "pensionEarlyRatePct", String(fNorm.pensionEarlyRatePct), "pct", "初期値0.4%/月。") +
+          fireFieldHTML("繰下げ増額率（%/月）", "pensionLateRatePct", String(fNorm.pensionLateRatePct), "pct", "初期値0.7%/月。") +
+          fireFieldHTML("年金のインフレ調整（インフレ率から引く率 %）", "pensionInflationDeductionPct", String(fNorm.pensionInflationDeductionPct), "pct", "初期値0.5%。マクロ経済スライド分の目安。") +
           '<p class="note" style="margin:0" id="pensionAdjustedNote">' + pensionAdjustedText(pen) + "</p>" +
         "</div>";
       } else {
@@ -3268,29 +3331,30 @@
     // 支出はインフレ込みで計算している（到達時点の名目額ではない）。
     function fireSensitivityHTML(total, f, res) {
       var base = normalizeFireSettings(f);
-      var altInflation = base.inflationPct === 2 ? 3 : 2;
-      var badInflation = Math.min(30, base.inflationPct + 1);
+      var altInflation = base.inflationPct === base.sensInflationPct
+        ? Math.min(30, base.sensInflationPct + 1) : base.sensInflationPct;
+      var badInflation = Math.min(30, Math.max(-20, base.inflationPct + base.sensBadInflationDeltaPct));
       var patterns = [
         { label: "現在の設定（基準）", patch: {} },
-        { label: "年間支出 −50万円", patch: { annualSpending: Math.max(0, base.annualSpending - 500000) } },
-        { label: "年間支出 ＋50万円", patch: { annualSpending: base.annualSpending + 500000 } },
+        { label: "年間支出 −" + fmtYen(base.sensSpendingDelta), patch: { annualSpending: Math.max(0, base.annualSpending - base.sensSpendingDelta) } },
+        { label: "年間支出 ＋" + fmtYen(base.sensSpendingDelta), patch: { annualSpending: base.annualSpending + base.sensSpendingDelta } },
         { label: "インフレ率 " + fmtPct(altInflation), patch: { inflationPct: altInflation } },
-        { label: "月積立 ＋5万円", patch: { monthlySaving: base.monthlySaving + 50000 } },
-        { label: "月積立 −5万円", patch: { monthlySaving: Math.max(0, base.monthlySaving - 50000) } }
+        { label: "月積立 ＋" + fmtYen(base.sensSavingDelta), patch: { monthlySaving: base.monthlySaving + base.sensSavingDelta } },
+        { label: "月積立 −" + fmtYen(base.sensSavingDelta), patch: { monthlySaving: Math.max(0, base.monthlySaving - base.sensSavingDelta) } }
       ];
-      if (base.sideIncomeEndAge !== 65 && base.sideIncome > 0) {
-        patterns.push({ label: "パート収入の終了 65歳", patch: { sideIncomeEndAge: 65 } });
+      if (base.sideIncomeEndAge !== base.sensSideEndAge && base.sideIncome > 0) {
+        patterns.push({ label: "パート収入の終了 " + base.sensSideEndAge + "歳", patch: { sideIncomeEndAge: base.sensSideEndAge } });
       }
       patterns.push(
         { label: "リターンは期待値（株式" + fmtPct(base.expectedReturns["株式"]) + "など）",
           patch: { classReturns: Object.assign({}, base.expectedReturns) } },
-        { label: "良い方向まとめ（支出−50万円・インフレ2.0%・積立＋5万円）",
-          patch: { annualSpending: Math.max(0, base.annualSpending - 500000),
-                   inflationPct: 2, monthlySaving: base.monthlySaving + 50000 } },
-        { label: "悪い方向まとめ（支出＋50万円・インフレ" + fmtPct(badInflation) + "・積立−5万円）",
-          patch: { annualSpending: base.annualSpending + 500000,
+        { label: "良い方向まとめ（支出−" + fmtYen(base.sensSpendingDelta) + "・インフレ" + fmtPct(base.sensInflationPct) + "・積立＋" + fmtYen(base.sensSavingDelta) + "）",
+          patch: { annualSpending: Math.max(0, base.annualSpending - base.sensSpendingDelta),
+                   inflationPct: base.sensInflationPct, monthlySaving: base.monthlySaving + base.sensSavingDelta } },
+        { label: "悪い方向まとめ（支出＋" + fmtYen(base.sensSpendingDelta) + "・インフレ" + fmtPct(badInflation) + "・積立−" + fmtYen(base.sensSavingDelta) + "）",
+          patch: { annualSpending: base.annualSpending + base.sensSpendingDelta,
                    inflationPct: badInflation,
-                   monthlySaving: Math.max(0, base.monthlySaving - 50000) } }
+                   monthlySaving: Math.max(0, base.monthlySaving - base.sensSavingDelta) } }
       );
       function yenDiff(v, baseV) {
         var d = v - baseV;
@@ -3366,7 +3430,7 @@
             ? '<li>パート収入：額面 ' + fmtYen(tax.sideGross) + " → 手取り " + fmtYen(tax.sideNet) + "（実効負担率 " + fmtPct(tax.sideBurdenRatePct) + "、年 " + fmtYen(tax.sideGross - tax.sideNet) + " の負担）</li>"
             : '<li>パート収入：未入力のため手取り換算の影響なし</li>') +
           '<li>取り崩し課税：実効の目減り ' + fmtPct(tax.dragRate * 100) + "（非NISA分 " + fmtPct(tax.nonNisaPct) + " × 利益部分 " + fmtPct(tax.gainSharePct) + " × 税率 " + fmtPct(tax.withdrawalTaxPct, 3) + "、NISA分 " + fmtPct(tax.nisaPct) + " は非課税）。取り崩し1,000,000円あたりの手取りは " + fmtYen(1000000 * tax.netFactor) + " です</li>" +
-          '<li>退職後の公的負担：年 ' + fmtYen(tax.burden) + " を取り崩し期の支出に上乗せ</li>" +
+          '<li>退職後の公的負担：年 ' + fmtYen(tax.burden) + " を取り崩し期の支出に上乗せ（" + tax.burdenReductionAge + "歳以降は年 " + fmtYen(tax.burdenReductionAnnual) + " 減額）</li>" +
           "</ul>" +
           '<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;font-size:14px;line-height:1.9" class="num">' +
           "<p style=\"margin:0\">完全FIREの必要資産：考慮前 " + fmtYen(res0.targetFull) + " → 考慮後 <b>" + fmtYen(res.targetFull) + "</b>（" + targetDiff(res0.targetFull, res.targetFull) + "）</p>" +
@@ -3389,7 +3453,7 @@
           "<p style=\"margin:0\">サイドFIREの必要資産：年金なし " + fmtYen(resNP.targetSide) + " → 年金あり <b>" + fmtYen(res.targetSide) + "</b>（" + targetDiff2(resNP.targetSide, res.targetSide) + "）</p>" +
           "<p style=\"margin:0\">完全FIREの到達：年金なし " + ageText2(resNP.reachAgeFull) + " → 年金あり <b>" + ageText2(res.reachAgeFull) + "</b> ／ サイドFIREの到達：年金なし " + ageText2(resNP.reachAgeSide) + " → 年金あり <b>" + ageText2(res.reachAgeSide) + "</b></p>" +
           "</div>" +
-          '<p class="note" style="margin-top:10px">受給開始前は年金なし、開始後は「年間支出＋公的負担−年金収入（0未満にしない）」を取り崩します。年金はインフレ率−0.5%で調整（マクロ経済スライド分）。年金額は手取り想定。見込み額はねんきん定期便・ねんきんネットで確認を。</p>');
+          '<p class="note" style="margin-top:10px">受給開始前は年金なし、開始後は「年間支出＋公的負担−年金収入（0未満にしない）」を取り崩します。年金はインフレ率' + (res.pension.inflationDeductionPct >= 0 ? "−" + fmtPct(res.pension.inflationDeductionPct) : "＋" + fmtPct(-res.pension.inflationDeductionPct)) + 'で調整（マクロ経済スライド分）。年金額は手取り想定。見込み額はねんきん定期便・ねんきんネットで確認を。</p>');
       }
       if (f.crashEnabled) {
         var crashBody = "";
@@ -3816,9 +3880,10 @@
             document.querySelectorAll("[data-fx-quick]").forEach(function(b){ b.setAttribute("aria-pressed", Number(b.getAttribute("data-fx-quick")) === v ? "true" : "false"); });
           } else if (key.indexOf("custom:") === 0) {
             if (!simState.custom) simState.custom = {};
-            simState.custom[key.slice(7)] = v;
+            // スライダーは変動率（負＝下落、正＝上昇）、内部は下落率で保持。
+            simState.custom[key.slice(7)] = -v;
             var o3 = document.getElementById("sv-" + key);
-            if (o3) o3.textContent = v + "%";
+            if (o3) o3.textContent = signedPctText(v);
           }
           updateSimResult();
         });
@@ -3864,10 +3929,13 @@
           if (v === null) return;
           if (key === "currentAge") v = Math.min(100, Math.max(0, Math.round(v)));
           if (key === "sideBurdenRatePct" || key === "nisaPct" || key === "gainSharePct" || key === "withdrawalTaxPct" || key === "withdrawalRatePct" || key === "crashDropPct") v = Math.min(100, Math.max(0, v));
-          if (key === "inflationPct" || key === "expectedTargetPct") v = Math.min(30, Math.max(-20, v));
-          if (key === "longevityAge") v = Math.min(120, Math.max(60, Math.round(v)));
-          if (key === "pensionStartAge") v = Math.min(75, Math.max(60, Math.round(v)));
-          if (key === "sideIncomeEndAge") v = Math.min(100, Math.max(0, Math.round(v)));
+          if (kind === "yen") v = Math.min(1000000000, Math.max(0, v));
+          if (key === "inflationPct" || key === "expectedTargetPct" || key === "sensInflationPct" || key === "pensionInflationDeductionPct") v = Math.min(30, Math.max(-20, v));
+          if (key === "sensBadInflationDeltaPct") v = Math.min(20, Math.max(-10, v));
+          if (key === "pensionEarlyRatePct" || key === "pensionLateRatePct") v = Math.min(5, Math.max(0, v));
+          if (key === "longevityAge" || key === "burdenReductionAge") v = Math.min(120, Math.max(0, Math.round(v)));
+          if (key === "pensionStartAge" || key === "pensionBaseAge") v = Math.min(75, Math.max(60, Math.round(v)));
+          if (key === "sideIncomeEndAge" || key === "sensSideEndAge") v = Math.min(100, Math.max(0, Math.round(v)));
           state.fire[key] = v;
           saveState();
           var penNote = document.getElementById("pensionAdjustedNote");
