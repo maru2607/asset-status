@@ -3233,11 +3233,15 @@
       // 結果を先頭に置き、条件・前提の設定は折りたたみに入れる。
       // 年間支出が未入力のときだけ条件欄を開いて入力を促す。
       var html = '<div class="stack"><div id="fireResults"></div>' +
-        foldCardHTML("fire-conditions", "FIREシミュレーションの条件",
+        foldCardHTML("fire-conditions", "FIREシミュレーションの条件（支出・積立・パート収入）",
         '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。計算にはこの欄のFIRE計算用リターン（保守的）をクラス別に毎年一定で使う単純計算です（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の折りたたみ設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値100歳。この年齢まで資産が持つことを必要資産・到達年齢・進捗の基準にします。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」のような表記でも入力できます。") +
+        fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後の1年の生活費（税・社保除く）。入れると計算が始まります。") +
+        fireFieldHTML("パート収入（年額・額面、円）", "sideIncome", yen(f.sideIncome), "yen", "サイドFIRE後のパート収入。「60万」のような表記でも入力できます。") +
+        fireFieldHTML("パート収入の終了年齢（歳）", "sideIncomeEndAge", String(f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge), "int", "初期値60歳。この年齢以降はパート収入なしで計算します。") +
+        fireFieldHTML("パート収入の実効負担率（%）", "sideBurdenRatePct", String(fNorm.sideBurdenRatePct), "pct", "税金・社会保険料を考慮する場合のみ使用。パート収入（額面）×（1−この率）を手取りとして計算します。") +
         '<div class="field"><span class="flabel">クラス別 FIRE計算用リターン（保守的・年 %）</span>' +
           '<span class="hint" id="fireWeightedReturn">' + fireWeightedReturnText() + '</span>' +
           ASSET_CLASSES.map(function(c) {
@@ -3245,9 +3249,6 @@
               '<input class="input num" type="text" inputmode="decimal" data-fire-return="' + esc(c) + '" value="' + esc(String(fireClassReturns(f)[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'のFIRE計算用リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
           }).join("") +
           '<span class="hint">初期値：株式5.0%・年金5.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。</span></div>' +
-        fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後の1年の生活費（税・社保除く）。入れると計算が始まります。") +
-        fireFieldHTML("サイドFIRE後のパート収入（年額・額面、円）", "sideIncome", yen(f.sideIncome), "yen", "額面で入力。税・社保を考慮する場合は実効負担率で手取り換算します。") +
-        fireFieldHTML("パート収入の終了年齢（歳）", "sideIncomeEndAge", String(f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge), "int", "初期値60歳。この年齢以降はパート収入なしで計算します。") +
         fireFieldHTML("取り崩し率（%・参考）", "withdrawalRatePct", String(f.withdrawalRatePct), "pct", "参考値です。取り崩し率ベースの簡易必要額（年間取り崩し額÷この率）も併記しますが、主基準は「想定寿命まで持つ必要額」です。4%が目安。") +
         fireFieldHTML("インフレ率（年 %）", "inflationPct", String(f.inflationPct), "pct") +
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
@@ -3262,7 +3263,7 @@
         !(f.annualSpending > 0));
       // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
-      html += foldCardHTML("fire-expected", "平均5%目標の確認用（期待値）",
+      var expectedHTML = foldCardHTML("fire-expected", "平均5%目標の確認用（期待値）",
         '<p class="note" style="margin:0 0 12px">期待値（株式' + fmtPct(expNorm.expectedReturns["株式"]) + 'など）で現在配分の加重平均を出し、平均リターン目標に届くかを見る注意喚起。FIRE計算には使わず、計算はFIRE計算用リターン（保守的・株式' + fmtPct(fireClassReturns(f)["株式"]) + 'など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
         '<p class="note" style="margin:0 0 14px" id="expectedReturnStatus">' + esc(expectedReturnStatusText()) + "</p>" +
         fireFieldHTML("平均リターン目標（年 %・初期値5.0%）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
@@ -3277,7 +3278,7 @@
         '<label class="switch-row"><input type="checkbox" data-fire-tax ' + (f.taxEnabled ? "checked" : "") + "> 税金・社会保険料を考慮する</label>";
       if (f.taxEnabled) {
         taxBody += '<div style="margin-top:10px">' +
-          fireFieldHTML("パート収入の実効負担率（%）", "sideBurdenRatePct", String(f.sideBurdenRatePct), "pct", "社保＋所得税＋住民税の概算負担率。パート収入（額面）×（1−この率）を手取りとして計算します。") +
+          '<p class="note" style="margin:0 0 14px">パート収入の実効負担率は、上の「FIREシミュレーションの条件」で入力できます。</p>' +
           fireFieldHTML("資産全体のNISA割合（%）", "nisaPct", String(f.nisaPct == null ? 50 : f.nisaPct), "pct", "資産全体のうちNISA保有の割合。取り崩しもこの割合でNISAから出る前提で、NISA分は非課税。") +
           fireFieldHTML("取り崩し額のうち利益部分の割合（%）", "gainSharePct", String(f.gainSharePct == null ? 50 : f.gainSharePct), "pct", "非NISA取り崩し額のうち利益（課税対象）の割合。残りは元本で非課税。") +
           fireFieldHTML("税率（%）", "withdrawalTaxPct", String(f.withdrawalTaxPct == null ? 20.315 : f.withdrawalTaxPct), "pct", "利益部分にかかる税率（譲渡益税率の目安20.315%）。") +
@@ -3289,16 +3290,16 @@
       } else {
         taxBody += '<p class="note" style="margin:8px 0 0">現在は未考慮。結果は税・社会保険料を引く前です。オンにするとパート手取り換算、取り崩し課税、退職後の公的負担（国保・国民年金・住民税など）を反映します。</p>';
       }
-      html += foldCardHTML("fire-tax", "税金・社会保険料" + (f.taxEnabled ? "（考慮する）" : "（未考慮）"), taxBody);
+      var taxHTML = foldCardHTML("fire-tax", "税金・社会保険料" + (f.taxEnabled ? "（考慮する）" : "（未考慮）"), taxBody);
       // --- 公的年金 ---
       var pen = firePensionParams(f);
       var pensionBody = '<p class="note" style="margin:0 0 12px">受給開始後は、年間支出から年金収入を引いた分を取り崩します。年金額は手取り想定で入力（年金自体の税金は計算しません）。見込み額はねんきん定期便・ねんきんネットで確認を。年金額の初期値1,300,000円は、年収5,500,000円程度で40歳ごろまで厚生年金加入の場合の粗い目安です。</p>' +
         '<label class="switch-row"><input type="checkbox" data-fire-pension ' + (f.pensionEnabled ? "checked" : "") + "> 年金収入を考慮する</label>";
       if (f.pensionEnabled) {
         pensionBody += '<div style="margin-top:10px">' +
-          fireFieldHTML("年金額（基準年齢時点の見込み年額・手取り想定、円）", "pensionAnnual", String(fNorm.pensionAnnual), "yen", "基準年齢で受給開始する場合の見込み年額。「130万」入力可。") +
-          fireFieldHTML("年金の基準年齢（歳）", "pensionBaseAge", String(fNorm.pensionBaseAge), "int", "初期値65歳。60〜75歳で入力可。") +
+          fireFieldHTML("年金額（年額・手取り想定、円）", "pensionAnnual", String(fNorm.pensionAnnual), "yen", "基準年齢で受給開始する場合の見込み年額。「130万」のような表記でも入力できます。") +
           fireFieldHTML("受給開始年齢（歳）", "pensionStartAge", String(fNorm.pensionStartAge), "int", "60〜75歳で入力可。基準年齢以外は年金額が自動調整されます。") +
+          fireFieldHTML("年金の基準年齢（歳）", "pensionBaseAge", String(fNorm.pensionBaseAge), "int", "初期値65歳。60〜75歳で入力可。") +
           fireFieldHTML("繰上げ減額率（%/月）", "pensionEarlyRatePct", String(fNorm.pensionEarlyRatePct), "pct", "初期値0.4%/月。") +
           fireFieldHTML("繰下げ増額率（%/月）", "pensionLateRatePct", String(fNorm.pensionLateRatePct), "pct", "初期値0.7%/月。") +
           fireFieldHTML("年金のインフレ調整（インフレ率から引く率 %）", "pensionInflationDeductionPct", String(fNorm.pensionInflationDeductionPct), "pct", "初期値0.5%。マクロ経済スライド分の目安。") +
@@ -3307,7 +3308,9 @@
       } else {
         pensionBody += '<p class="note" style="margin:8px 0 0">現在は未考慮（年金なし＝保守的）。オンにすると受給開始後の取り崩しから年金分を差し引きます。</p>';
       }
-      html += foldCardHTML("fire-pension", "公的年金" + (f.pensionEnabled ? "（考慮する）" : "（未考慮）"), pensionBody);
+      // 年金は主要前提なので、条件カードの直後（税金・期待値より前）に置く。
+      html += foldCardHTML("fire-pension", "公的年金（年金額・受給開始年齢）" + (f.pensionEnabled ? "（考慮する）" : "（未考慮）"), pensionBody);
+      html += taxHTML + expectedHTML;
       html += "</div>";
       return html;
     }
