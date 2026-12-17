@@ -371,7 +371,7 @@
       "消費財":"#d98a94","資本財":"#8496ab","エネルギー":"#df9c4a","素材":"#b08d63",
       "公益事業":"#a8c69f","分散":"#9aa7b1",
       "JPY":"#7ba05b","USD":"#527ca3","EUR":"#8d84b8","GBP":"#c08d4e","CHF":"#b56a7a","AUD":"#5fa39a",
-      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a","暗号資産":"#c99a3c",
+      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a","ゴールド":"#c99a3c",
       "円（JPY）":"#7ba05b","米ドル（USD）":"#527ca3","ユーロ（EUR）":"#8d84b8"
     };
     var PALETTE = ["#527ca3","#7ba05b","#d98a94","#8fb0d1","#c9a36a","#a8c69f","#df9c4a","#5fa39a","#8496ab","#b08d63","#8d84b8","#aeb4ba"];
@@ -612,10 +612,26 @@
     // どの通貨へさらされているか。初期値は商品名・種類からの推定で、
     // 資産ごとに currencyWeights を保存すればそちらが優先される。
     // ------------------------------------------------------------------
-    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","暗号資産","その他"];
+    var EXPOSURE_CURRENCIES = ["JPY","USD","EUR","GBP","CHF","ゴールド","暗号資産","その他"];
     var CUR_EXP_WORLD = {"USD":64,"EUR":8,"JPY":5,"GBP":3,"CHF":2,"その他":18};
     var CUR_EXP_DEVELOPED = {"USD":75,"EUR":10,"その他":15};
     var CUR_EXP_EUROPE = {"EUR":45,"GBP":24,"CHF":15,"その他":16};
+    // ゴールド（銀・プラチナ等の貴金属を含む）は、米ドル枠に入れず
+    // 通貨別表示で別枠にする。為替ヘッジあり／なしを問わず表示は
+    // ゴールド枠で、為替シミュレーションでの扱いだけ分ける（後述）。
+    function isGoldName(name) {
+      var n = String(name || "").toUpperCase().replace(/\s+/g, "");
+      var raw = String(name || "");
+      if (raw.indexOf("ゴールドマン") >= 0) return false;
+      var words = ["ゴールド","GLD","GLDM","IAU","金ETF","純金","貴金属","プラチナ","PPLT","シルバー","銀ETF","純銀","SLV"];
+      return words.some(function(w){ return n.indexOf(w.toUpperCase()) >= 0 || raw.indexOf(w) >= 0; });
+    }
+    function isHedgedName(name) {
+      var n = String(name || "").toUpperCase().replace(/\s+/g, "");
+      var raw = String(name || "");
+      var words = ["ヘッジあり","ヘッジ有り","ヘッジ付き","ヘッジ付","為替ヘッジ有","HEDGED"];
+      return words.some(function(w){ return n.indexOf(w.toUpperCase()) >= 0 || raw.indexOf(w) >= 0; });
+    }
     function estimateCurrencyExposure(name, cls) {
       var n = String(name || "").toUpperCase().replace(/\s+/g, "");
       var raw = String(name || "");
@@ -625,6 +641,8 @@
         }
         return false;
       }
+      // ゴールドはヘッジあり／なしを問わずゴールド枠（別枠表示）
+      if (isGoldName(name)) return {"ゴールド":100};
       // 為替ヘッジありは、元の通貨が何でも円100%（ヘッジなしは対象外）
       if (has("ヘッジあり","ヘッジ有り","ヘッジ付き","ヘッジ付","為替ヘッジ有","HEDGED")) return {"JPY":100};
       if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP")) return {"暗号資産":100};
@@ -632,7 +650,6 @@
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
       if (has("先進国","VEA","2513")) return Object.assign({}, CUR_EXP_DEVELOPED);
       if (has("新興国","VWO","エマージング")) return {"その他":100};
-      if (has("ゴールド","GLD","GLDM","IAU","金ETF","純金")) return {"USD":100};
       if (has("米国債","アメリカ国債","米国国債","トレジャリー","AGG","BND","BNDX","TLT")) return {"USD":100};
       if (has("NASDAQ","ナスダック","QQQ","S&P","Ｓ＆Ｐ","VYM","VOO","VTI","SPY","IVV","全米","米国","アメリカ","NYダウ","ダウ","SOXX","テクノロジー","半導体","ヘルスケア","医療","バイオ")) return {"USD":100};
       if (has("TOPIX","日経","日本株","日本株式","1306","個人向け国債","国債")) return {"JPY":100};
@@ -641,7 +658,7 @@
         case "国債": return {"JPY":100};
         case "現金": return cls.currency === "USD" ? {"USD":100} : cls.currency === "EUR" ? {"EUR":100} : cls.currency === "JPY" ? {"JPY":100} : {"その他":100};
         case "年金": return Object.assign({}, CUR_EXP_WORLD);
-        case "コモディティ": return {"USD":100};
+        case "コモディティ": return {"ゴールド":100};
         case "暗号資産": return {"暗号資産":100};
       }
       if (cls.currency === "USD") return {"USD":100};
@@ -654,7 +671,13 @@
     function effectiveCurrencyExposure(h) {
       var stored = Object.keys(h.currencyWeights || {}).filter(function(k){ return EXPOSURE_CURRENCIES.indexOf(k) >= 0 && h.currencyWeights[k] > 0; });
       var raw;
-      if (stored.length > 0) {
+      // ゴールドの保存済み内訳が単独100%（旧自動推定の米ドル100%や
+      // ヘッジありの円100%）の場合は、表示上ゴールド枠に寄せる。
+      // 複数区分に分かれた手修正の内訳はそのまま尊重する。
+      if (stored.length === 1 && (stored[0] === "USD" || stored[0] === "JPY") &&
+          (isGoldName(h.name) || h.assetClass === "コモディティ")) {
+        raw = {"ゴールド":100};
+      } else if (stored.length > 0) {
         raw = {}; stored.forEach(function(k){ raw[k] = h.currencyWeights[k]; });
       } else {
         raw = estimateCurrencyExposure(h.name, { assetClass: h.assetClass, currency: h.currency, sector: h.sector });
@@ -1085,7 +1108,7 @@
       if (cwObj.found && cwObj.value && typeof cwObj.value === "object" && !Array.isArray(cwObj.value)) {
         Object.keys(cwObj.value).forEach(function(k) {
           var key = String(k).toUpperCase();
-          var mapped = key === "JPY" || k === "円" ? "JPY" : key === "USD" || k === "ドル" || k === "米ドル" ? "USD" : key === "EUR" || k === "ユーロ" ? "EUR" : (k === "その他" || key === "OTHER" || key === "OTHERS" ? "その他" : null);
+          var mapped = key === "JPY" || k === "円" ? "JPY" : key === "USD" || k === "ドル" || k === "米ドル" ? "USD" : key === "EUR" || k === "ユーロ" ? "EUR" : key === "GBP" || k === "英ポンド" || k === "ポンド" ? "GBP" : key === "CHF" || k === "スイスフラン" ? "CHF" : (k === "ゴールド" || key === "GOLD" ? "ゴールド" : (k === "暗号資産" || key === "CRYPTO" ? "暗号資産" : (k === "その他" || key === "OTHER" || key === "OTHERS" ? "その他" : null)));
           var w = Number(cwObj.value[k]);
           if (mapped && Number.isFinite(w) && w > 0) cw[mapped] = (cw[mapped] || 0) + w;
         });
@@ -1451,7 +1474,7 @@
     // listed (even at ¥0) so the split is readable at a glance.
     function currencyDisplaySlices(holdings) {
       var total = totalOf(holdings);
-      var buckets = { JPY: 0, USD: 0, EUR: 0, GBP: 0, CHF: 0, CRYPTO: 0, OTHER: 0 };
+      var buckets = { JPY: 0, USD: 0, EUR: 0, GBP: 0, CHF: 0, GOLD: 0, CRYPTO: 0, OTHER: 0 };
       holdings.forEach(function(h) {
         var exp = effectiveCurrencyExposure(h);
         buckets.JPY += h.valueJpy * (exp.JPY || 0) / 100;
@@ -1459,26 +1482,39 @@
         buckets.EUR += h.valueJpy * (exp.EUR || 0) / 100;
         buckets.GBP += h.valueJpy * (exp.GBP || 0) / 100;
         buckets.CHF += h.valueJpy * (exp.CHF || 0) / 100;
+        buckets.GOLD += h.valueJpy * (exp["ゴールド"] || 0) / 100;
         buckets.CRYPTO += h.valueJpy * (exp["暗号資産"] || 0) / 100;
         buckets.OTHER += h.valueJpy * (exp["その他"] || 0) / 100;
       });
       function pct(v) { return total > 0 ? v / total * 100 : 0; }
-      return [
+      var slices = [
         { name: "円（JPY）", value: buckets.JPY, pct: pct(buckets.JPY) },
         { name: "米ドル（USD）", value: buckets.USD, pct: pct(buckets.USD) },
         { name: "ユーロ（EUR）", value: buckets.EUR, pct: pct(buckets.EUR) },
         { name: "英ポンド（GBP）", value: buckets.GBP, pct: pct(buckets.GBP) },
         { name: "スイスフラン（CHF）", value: buckets.CHF, pct: pct(buckets.CHF) },
+        { name: "ゴールド", value: buckets.GOLD, pct: pct(buckets.GOLD) },
         { name: "暗号資産", value: buckets.CRYPTO, pct: pct(buckets.CRYPTO) },
         { name: "その他", value: buckets.OTHER, pct: pct(buckets.OTHER) }
       ];
+      // 表示割合（小数第1位）の合計が100.0%になるよう、端数は最大区分で調整
+      if (total > 0) {
+        slices.forEach(function(s){ s.pct = Math.round(s.pct * 10) / 10; });
+        var sumPct = slices.reduce(function(a,s){ return a + s.pct; }, 0);
+        var diff = Math.round((100 - sumPct) * 10) / 10;
+        if (diff !== 0) {
+          var largest = slices.reduce(function(a,b){ return b.value > a.value ? b : a; }, slices[0]);
+          largest.pct = Math.round((largest.pct + diff) * 10) / 10;
+        }
+      }
+      return slices;
     }
     function currencyCardHTML(holdings, total) {
       var slices = currencyDisplaySlices(holdings);
       return '<section class="card"><h2>通貨別の割合（実質エクスポージャー・円換算）</h2><div class="donut-flex">' +
         donutSVG(slices, 168, fmtYen(total), "総資産") +
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
-        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・その他約23%（2026年11月末の指数構成）、全米株式や為替ヘッジなしのゴールドは米ドル100%、VGK等の欧州株はユーロ約45%・英ポンド約24%・スイスフラン約15%・その他約16%、為替ヘッジありは円100%）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフランは分けて表示しています。</p></section>';
+        '<p class="note divider-note">集計の前提：購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・その他約23%（2026年11月末の指数構成）、全米株式は米ドル100%、VGK等の欧州株はユーロ約45%・英ポンド約24%・スイスフラン約15%・その他約16%、為替ヘッジありは円100%）。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションでは、ヘッジなしのゴールドはドル円レートに連動し、ヘッジありは為替で動きません）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。</p></section>';
     }
 
     // ------------------------------------------------------------------
@@ -1546,7 +1582,7 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフランは分けて表示しています。</p></details>';
+          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。ゴールドは為替シミュレーションでは、ヘッジなしはドル円連動、ヘッジありは為替で動かない前提です。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
@@ -1715,7 +1751,7 @@
       } else if (topCur) {
         var spread = byCurrency.filter(function(s){ return s.pct >= 5; }).length;
         if (spread >= 3) {
-          good.push("実質通貨は最大でも「" + topCur.name + "」の " + fmtPct(topCur.pct) + " で、" + spread + "つの通貨区分に5%以上ずつ分散している" +
+          good.push("実質通貨は最大でも「" + topCur.name + "」の " + fmtPct(topCur.pct) + " で、" + spread + "つの区分に5%以上ずつ分散している" +
             (usd && eur && jpy ? "（円 " + fmtPct(jpy.pct) + "／米ドル " + fmtPct(usd.pct) + "／ユーロ " + fmtPct(eur.pct) + "）。" : "。"));
         } else if (usd && usd.pct >= 60) {
           warn.push("実質通貨は米ドルが " + fmtPct(usd.pct) + "（" + fmtYen(usd.value) + "）とやや高め。円高局面では円換算額が下がりやすい点は意識しておきたい。");
@@ -1900,7 +1936,7 @@
         L.push("・記録は合計 " + snaps.length + "件");
       }
       L.push("");
-      L.push("※分野・実質通貨の内訳は推定値ベースです。気になる点や聞きたいことがあれば、この下に書き足してください。");
+      L.push("※分野・実質通貨の内訳は推定値ベースです。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションではヘッジなしはドル円連動、ヘッジありは不変）。気になる点や聞きたいことがあれば、この下に書き足してください。");
       return L.join("\n");
     }
     function copyAiSummary() {
@@ -1987,8 +2023,8 @@
         (addable.length ? '<p class="small dim" style="margin:0 0 6px">分野を追加：</p><div class="chips">' +
           addable.map(function(s){ return '<button type="button" class="chip" data-mix-add="' + esc(s) + '">' + esc(s) + "</button>"; }).join("") + "</div>" : "");
     }
-    var CUR_LABELS = { "JPY": "円（JPY）", "USD": "米ドル（USD）", "EUR": "ユーロ（EUR）", "その他": "その他" };
-    var CUR_COLORS = { "JPY": "#7ba05b", "USD": "#527ca3", "EUR": "#8d84b8", "その他": "#aeb4ba" };
+    var CUR_LABELS = { "JPY": "円（JPY）", "USD": "米ドル（USD）", "EUR": "ユーロ（EUR）", "GBP": "英ポンド（GBP）", "CHF": "スイスフラン（CHF）", "ゴールド": "ゴールド", "暗号資産": "暗号資産", "その他": "その他" };
+    var CUR_COLORS = { "JPY": "#7ba05b", "USD": "#527ca3", "EUR": "#8d84b8", "GBP": "#c08d4e", "CHF": "#b56a7a", "ゴールド": "#c99a3c", "暗号資産": "#cf7d88", "その他": "#aeb4ba" };
     function curMixEditorInnerHTML() {
       var fs = formState;
       var rows = EXPOSURE_CURRENCIES.filter(function(k){ return fs.curMix[k] > 0; }).map(function(cur) {
@@ -2061,7 +2097,7 @@
           }
           var confirmDel = formState && formState.deleteId === h.id;
           var exp = effectiveCurrencyExposure(h);
-          // 通貨は区分が4つしかないので切り捨てず全件出す（合計100.0%）。
+          // 通貨は区分が8つなので切り捨てず全件出す（合計100.0%）。
           var expKeys = EXPOSURE_CURRENCIES.filter(function(k){ return exp[k] > 0; }).sort(function(a,b){ return exp[b] - exp[a]; });
           var expVals = expKeys.map(function(k){ return Math.round(exp[k] * 10) / 10; });
           if (expVals.length > 0) {
@@ -2316,16 +2352,34 @@
       var p = fxChangePct();
       return simState.fxTargetRate + "円（外貨 " + (p >= 0 ? "+" : "−") + Math.abs(p).toFixed(1) + "%・" + fxDirectionLabel() + "）";
     }
+    // 為替シミュレーション用の内訳：表示はゴールド別枠だが、円換算額は
+    // ドル建て金価格×ドル円で決まるため、ヘッジなしゴールドは米ドル資産と
+    // 同じくドル円レートで再評価する。ヘッジありゴールドは為替で動かさない
+    // （円部分として扱う）。
+    function fxExposure(h) {
+      var exp = effectiveCurrencyExposure(h);
+      if (exp["ゴールド"] > 0 && isHedgedName(h.name)) {
+        var out = Object.assign({}, exp);
+        out.JPY = (out.JPY || 0) + out["ゴールド"];
+        delete out["ゴールド"];
+        return out;
+      }
+      return exp;
+    }
     function fxByCurrency(holdings) {
       var factor = fxFactor();
       var buckets = [
         { name: "円（JPY）", key: "JPY", before: 0 },
         { name: "米ドル（USD）", key: "USD", before: 0 },
         { name: "ユーロ（EUR）", key: "EUR", before: 0 },
+        { name: "英ポンド（GBP）", key: "GBP", before: 0 },
+        { name: "スイスフラン（CHF）", key: "CHF", before: 0 },
+        { name: "ゴールド", key: "ゴールド", before: 0 },
+        { name: "暗号資産", key: "暗号資産", before: 0 },
         { name: "その他", key: "その他", before: 0 }
       ];
       holdings.forEach(function(h) {
-        var exp = effectiveCurrencyExposure(h);
+        var exp = fxExposure(h);
         buckets.forEach(function(b) { b.before += h.valueJpy * (exp[b.key] || 0) / 100; });
       });
       buckets.forEach(function(b) {
@@ -2334,10 +2388,10 @@
       });
       return buckets;
     }
-    // 1資産あたりの為替後倍率：円部分は不変、外貨部分（USD/EUR/その他）は
-    // ドル円と同じ変動率（factor）で動く前提。
+    // 1資産あたりの為替後倍率：円部分は不変、外貨部分（USD/EUR/ゴールド
+    // （ヘッジなし）/その他）はドル円と同じ変動率（factor）で動く前提。
     function fxHoldingFactor(h) {
-      var exp = effectiveCurrencyExposure(h);
+      var exp = fxExposure(h);
       var foreign = 100 - (exp.JPY || 0);
       return (exp.JPY || 0) / 100 + foreign / 100 * fxFactor();
     }
@@ -2410,7 +2464,7 @@
           '<p class="small dim" style="margin:0 0 6px">クイック選択：</p><div class="chips">' + quickRates.map(function(q) {
             return '<button type="button" class="chip" data-fx-quick="' + q + '" aria-pressed="' + (Number(simState.fxTargetRate) === q) + '">' + q + "円</button>";
           }).join("") + "</div>" +
-          '<p class="note" style="margin:10px 0 0">前提：各資産を通貨エクスポージャーの内訳（実質）で按分して再評価します。円（JPY）部分は変わらず、米ドル（USD）部分はドル円の変動率（目標レート ÷ 現在の想定レート − 1）で増減し、ユーロ（EUR）・その他の部分もドル円と同じ変動率で動く前提の簡易試算です（実際の他通貨レートはドル円と連動しない場合があります）。内訳は「資産」タブの編集画面で変更できます。</p>';
+          '<p class="note" style="margin:10px 0 0">前提：各資産を通貨エクスポージャーの内訳（実質）で按分して再評価します。円（JPY）部分は変わらず、米ドル（USD）部分はドル円の変動率（目標レート ÷ 現在の想定レート − 1）で増減し、ユーロ（EUR）・英ポンド・スイスフラン・その他の部分もドル円と同じ変動率で動く前提の簡易試算です（実際の他通貨レートはドル円と連動しない場合があります）。ゴールドは表示上は別枠ですが、ヘッジなしはドル建て金価格×ドル円で円換算額が決まるためドル円に連動し、ヘッジありは為替で動きません。内訳は「資産」タブの編集画面で変更できます。</p>';
       }
       html += "</div>";
       html += '<div id="simResult" style="margin-top:18px;border-top:1px solid var(--border);padding-top:18px"></div>';
@@ -2448,7 +2502,7 @@
           '<div class="cmp-bar-track"><div class="cmp-bar-fill" style="background:' + colorFor(c.name, i) + ";width:" + wA.toFixed(1) + '%"></div></div></div></div>';
       }).join("") + "</div>";
       html += '<p class="note" style="margin-top:12px">左のグレーのバーが現在、右の色付きバーがシミュレーション後の金額です（' + (isFx ? "通貨区分" : "クラス") + '間で同じ物差し）。</p>' +
-        (isFx ? '<p class="note" style="margin-top:6px">通貨別の金額は実質エクスポージャーで按分したものです。ユーロ・その他の部分もドル円と同じ変動率で動く前提で、円部分は変動しません。</p>' : "");
+        (isFx ? '<p class="note" style="margin-top:6px">通貨別の金額は実質エクスポージャーで按分したものです。ユーロ・英ポンド・スイスフラン・ゴールド（ヘッジなし）・その他の部分もドル円と同じ変動率で動く前提で、円部分とヘッジありゴールドは変動しません。</p>' : "");
       box.innerHTML = html;
     }
 
