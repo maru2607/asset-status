@@ -3209,6 +3209,72 @@
         '<p style="margin:10px 0 0"><span class="fire-stat-label">取り崩しを始めた場合</span><br><span class="fire-mid num">' +
           (depleteAge !== null ? depleteAge + "歳で資産が尽きる計算" : L + "歳まで資産が持つ計算") + "</span></p></section>";
     }
+    // 前提を変えた場合の感度表。現在の設定を基準に、前提だけ差し替えて
+    // computeFire を再利用する。設定のコピーだけを触るので、保存データは
+    // 変わらない。必要資産は「今あれば想定寿命まで持つ額」で、将来の
+    // 支出はインフレ込みで計算している（到達時点の名目額ではない）。
+    function fireSensitivityHTML(total, f, res) {
+      var base = normalizeFireSettings(f);
+      var altInflation = base.inflationPct === 2 ? 3 : 2;
+      var badInflation = Math.min(30, base.inflationPct + 1);
+      var patterns = [
+        { label: "現在の設定（基準）", patch: {} },
+        { label: "年間支出 −50万円", patch: { annualSpending: Math.max(0, base.annualSpending - 500000) } },
+        { label: "年間支出 ＋50万円", patch: { annualSpending: base.annualSpending + 500000 } },
+        { label: "インフレ率 " + fmtPct(altInflation), patch: { inflationPct: altInflation } },
+        { label: "月積立 ＋5万円", patch: { monthlySaving: base.monthlySaving + 50000 } },
+        { label: "月積立 −5万円", patch: { monthlySaving: Math.max(0, base.monthlySaving - 50000) } }
+      ];
+      if (base.sideIncomeEndAge !== 65 && base.sideIncome > 0) {
+        patterns.push({ label: "パート収入の終了 65歳", patch: { sideIncomeEndAge: 65 } });
+      }
+      patterns.push(
+        { label: "リターンは期待値（株式" + fmtPct(base.expectedReturns["株式"]) + "など）",
+          patch: { classReturns: Object.assign({}, base.expectedReturns) } },
+        { label: "良い方向まとめ（支出−50万円・インフレ2.0%・積立＋5万円）",
+          patch: { annualSpending: Math.max(0, base.annualSpending - 500000),
+                   inflationPct: 2, monthlySaving: base.monthlySaving + 50000 } },
+        { label: "悪い方向まとめ（支出＋50万円・インフレ" + fmtPct(badInflation) + "・積立−5万円）",
+          patch: { annualSpending: base.annualSpending + 500000,
+                   inflationPct: badInflation,
+                   monthlySaving: Math.max(0, base.monthlySaving - 50000) } }
+      );
+      function yenDiff(v, baseV) {
+        var d = v - baseV;
+        if (Math.abs(d) < 0.5) return "（±0円）";
+        return "（" + (d > 0 ? "＋" : "−") + fmtYen(Math.abs(d)) + "）";
+      }
+      function reachText(age, years, baseAge, isBase) {
+        if (age === null) {
+          return "到達しません" + (!isBase && baseAge !== null ? "（基準は到達）" : "");
+        }
+        var t = age + "歳（あと" + years + "年";
+        if (!isBase) {
+          if (baseAge === null) t += "、基準は到達せず";
+          else if (age !== baseAge) t += "、基準" + (age > baseAge ? "＋" : "−") + Math.abs(age - baseAge) + "年";
+          else t += "、基準と同じ";
+        }
+        return t + "）";
+      }
+      var rows = patterns.map(function(p, i) {
+        var settings = Object.assign({}, base, p.patch, { crashEnabled: false });
+        var r = i === 0 ? res : computeFire(total, settings, state.assets);
+        var isBase = i === 0;
+        return '<div style="border-top:1px solid var(--border);padding:10px 0">' +
+          '<p style="margin:0;font-weight:700;font-size:14px">' + esc(p.label) + "</p>" +
+          '<p class="num" style="margin:4px 0 0;font-size:14px;line-height:1.8">' +
+          "サイド 必要 " + fmtYen(r.targetSide) + (isBase ? "" : yenDiff(r.targetSide, res.targetSide)) +
+          "・到達 " + reachText(r.reachAgeSide, r.yearsSide, res.reachAgeSide, isBase) + "<br>" +
+          "完全 必要 " + fmtYen(r.targetFull) + (isBase ? "" : yenDiff(r.targetFull, res.targetFull)) +
+          "・到達 " + reachText(r.reachAgeFull, r.yearsFull, res.reachAgeFull, isBase) +
+          "</p></div>";
+      }).join("");
+      return '<section class="card" style="margin-top:16px"><details>' +
+        '<summary style="cursor:pointer;font-size:17px;font-weight:700">前提を変えた場合</summary>' +
+        '<p class="note" style="margin:10px 0 0">現在の設定を基準に、前提だけ変えた試算です。設定は変わりません。必要資産は「今あれば' +
+        res.longevityAge + '歳まで持つ額」で、将来の支出はインフレ込みで計算しています。</p>' +
+        '<div style="margin-top:6px">' + rows + "</div></details></section>";
+    }
     function updateFireResults() {
       var box = document.getElementById("fireResults");
       if (!box) return;
@@ -3300,6 +3366,7 @@
       html += '<section class="card" style="margin-top:16px"><h2>資産推移の見通し</h2>' +
         lineChartSVG(series, function(x){ return x + "歳"; }, function(v){ return fmtYen(v); }, 250) +
         '<p class="note" style="margin-top:10px">資産の線は完全FIRE到達まで積立＋運用益、到達後は年間支出を取り崩す前提。目標額はインフレ率で毎年調整。' + (f.taxEnabled ? "税・社保を考慮するため、取り崩し額は課税の目減り分と退職後の公的負担を割り増した額面ベースです。" : "") + '</p></section>';
+      html += fireSensitivityHTML(total, f, res);
       box.innerHTML = html;
     }
 
