@@ -21,17 +21,19 @@
         --surface: #ffffff;
         --surface-2: #f6f1e7;
         --text: #2f353b;
-        --dim: #6f767e;
+        --dim: #5d646c;
         --border: #e7dfcd;
-        --accent: #527ca3;
-        --accent-strong: #3f6690;
+        --accent: #466f96;
+        --accent-strong: #37597a;
+        --on-accent: #ffffff;
         --accent-soft: #e8eff6;
-        --green: #6d9448;
+        --green: #4e7a30;
         --green-soft: #eef3e6;
-        --pink: #cf7d88;
+        --pink: #c65d7b;
         --pink-soft: #faedef;
-        --amber: #c99a3c;
-        --danger: #c0564f;
+        --amber: #856414;
+        --amber-soft: #fbf0d9;
+        --danger: #ae3830;
         --radius: 18px;
         --radius-sm: 12px;
         --shadow-card: 0 1px 2px rgb(90 78 50 / 0.05), 0 8px 24px -12px rgb(90 78 50 / 0.14);
@@ -47,12 +49,14 @@
           --border: #3a4149;
           --accent: #8fb0d1;
           --accent-strong: #a9c6e2;
+          --on-accent: #16202a;
           --accent-soft: #2c3844;
           --green: #a5c48a;
           --green-soft: #2e3a28;
           --pink: #e5a7ae;
           --pink-soft: #3d2c2e;
           --amber: #dcb26a;
+          --amber-soft: #3d3423;
           --danger: #e08a84;
           --shadow-card: 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 28px -14px rgb(0 0 0 / 0.5);
           --shadow-nav: 0 -6px 24px -12px rgb(0 0 0 / 0.6);
@@ -137,7 +141,7 @@
       /* ---------- Buttons / inputs / chips ---------- */
       .btn-primary {
         border: 0; border-radius: var(--radius-sm); background: var(--accent);
-        color: #fff; padding: 10px 16px; font-size: 14px; font-weight: 700;
+        color: var(--on-accent); padding: 10px 16px; font-size: 14px; font-weight: 700;
         box-shadow: 0 4px 12px -6px var(--accent);
       }
       .btn-primary:disabled { opacity: 0.5; }
@@ -170,9 +174,10 @@
         padding: 7px 13px; font-size: 14px; font-weight: 500; min-height: 2.25rem;
       }
       .chip[aria-pressed="true"] {
-        background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
+        background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700;
       }
-      .chip-green[aria-pressed="true"] { background: var(--green); border-color: var(--green); }
+      .chip-green[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+      @media (prefers-color-scheme: dark) { .chip-green[aria-pressed="true"] { color: #16202a; } }
 
       /* ---------- Lists / slices ---------- */
       .slice-list { list-style: none; margin: 16px 0 0; padding: 0; }
@@ -326,8 +331,7 @@
       .advice-list li:last-child { border-bottom: 0; padding-bottom: 2px; }
       .advice-mark { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; margin-top: 2px; }
       .advice-mark-good { background: var(--green-soft); color: var(--green); }
-      .advice-mark-warn { background: #fbf0d9; color: #8a6414; }
-      @media (prefers-color-scheme: dark) { .advice-mark-warn { background: #3d3423; color: var(--amber); } }
+      .advice-mark-warn { background: var(--amber-soft); color: var(--amber); }
       .summary-preview { margin-top: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
       .summary-preview summary { cursor: pointer; padding: 10px 14px; font-size: 14px; font-weight: 600; min-height: 2.25rem; }
       /* ---------- 現金ロック分エディタ / breakdown switch ---------- */
@@ -391,17 +395,23 @@
     var SECTORS = ["テクノロジー","ヘルスケア","金融","消費財","エネルギー","素材","公益事業","不動産","通信","資本財","債券","コモディティ","現金","暗号資産","分散","その他"];
     var FIELD_SECTORS = ["テクノロジー","通信","ヘルスケア","金融","消費財","資本財","エネルギー","素材","公益事業","不動産","債券","コモディティ","現金","暗号資産","その他"];
 
+    // 色は意味で統一する：資産クラス・通貨・分野で同じ名前は常に同じ色
+    // （ドーナツ・棒グラフ・タグ・凡例で共通）。増減はプラス緑・マイナス赤
+    // （符号と数字も併記し、色だけに頼らない）。良い点は緑、気になる点は
+    // 琥珀、エラー・損失は赤。淡いパステル基調で、隣り合う区分は
+    // 色相か濃さで区別できる組み合わせにしている。
     var CLASS_COLORS = {
-      "株式":"#527ca3","債券":"#8fb0d1","国債":"#5f8d7a","不動産":"#c9a36a","コモディティ":"#d3ab3e",
-      "現金":"#9dbe97","暗号資産":"#cf7d88","年金":"#7ba05b","その他":"#aeb4ba",
-      "テクノロジー":"#527ca3","通信":"#5fa39a","ヘルスケア":"#74a95e","金融":"#7d9fc4",
-      "消費財":"#d98a94","資本財":"#8496ab","エネルギー":"#df9c4a","素材":"#b08d63",
-      "公益事業":"#a8c69f","分散":"#9aa7b1",
-      "JPY":"#7ba05b","USD":"#527ca3","EUR":"#8d84b8","GBP":"#c08d4e","CHF":"#b56a7a","AUD":"#5fa39a",
-      "円建て（JPY）":"#7ba05b","ドル建て（USD）":"#527ca3","ユーロ建て（EUR）":"#8d84b8","英ポンド（GBP）":"#c08d4e","スイスフラン（CHF）":"#b56a7a","ゴールド":"#c99a3c",
-      "円（JPY）":"#7ba05b","米ドル（USD）":"#527ca3","ユーロ（EUR）":"#8d84b8"
+      "株式":"#4a76a8","債券":"#8aa8c8","国債":"#4f8a76","不動産":"#c08a4e","コモディティ":"#d9a62e",
+      "現金":"#8fbf7f","暗号資産":"#c65d7b","年金":"#6aa84f","その他":"#9aa3ab",
+      "テクノロジー":"#4a76a8","通信":"#3f9aa5","ヘルスケア":"#5da85f","金融":"#6f8fc0",
+      "消費財":"#d98a94","資本財":"#7d8ca3","エネルギー":"#e08a3c","素材":"#a67c52",
+      "公益事業":"#93b8a4","分散":"#8d99ae",
+      "JPY":"#5d9c59","USD":"#4a76a8","EUR":"#7d74b8","GBP":"#b57e46","CHF":"#c05a6e","AUD":"#3f9aa5",
+      "円":"#5d9c59","米ドル":"#4a76a8","ユーロ":"#7d74b8","英ポンド":"#b57e46","スイスフラン":"#c05a6e",
+      "円建て（JPY）":"#5d9c59","ドル建て（USD）":"#4a76a8","ユーロ建て（EUR）":"#7d74b8","英ポンド（GBP）":"#b57e46","スイスフラン（CHF）":"#c05a6e","ゴールド":"#c99a2e",
+      "円（JPY）":"#5d9c59","米ドル（USD）":"#4a76a8","ユーロ（EUR）":"#7d74b8"
     };
-    var PALETTE = ["#527ca3","#7ba05b","#d98a94","#8fb0d1","#c9a36a","#a8c69f","#df9c4a","#5fa39a","#8496ab","#b08d63","#8d84b8","#aeb4ba"];
+    var PALETTE = ["#4a76a8","#6aa84f","#d98a94","#8aa8c8","#c08a4e","#93b8a4","#e08a3c","#3f9aa5","#7d8ca3","#a67c52","#7d74b8","#9aa3ab"];
     function colorFor(name, index) {
       return CLASS_COLORS[name] || PALETTE[(index || 0) % PALETTE.length];
     }
@@ -2546,8 +2556,6 @@
       } else {
         L.push("・公的年金：考慮しない設定（年金なし・保守的）。");
       }
-      var sensAi = normalizeFireSettings(f);
-      L.push("・感度表の幅：支出±" + yenText(sensAi.sensSpendingDelta) + "／月積立±" + yenText(sensAi.sensSavingDelta) + "／インフレ代替 " + fmtPct(sensAi.sensInflationPct) + "／悪い方向のインフレ加算 +" + fmtPct(sensAi.sensBadInflationDeltaPct) + "／パート終了の代替 " + sensAi.sensSideEndAge + "歳。");
       var snaps = sortedSnapshots();
       if (snaps.length > 0) {
         var latest = snaps[snaps.length - 1];
@@ -2745,8 +2753,8 @@
               '<span class="asset-value num">' + fmtYen(h.valueJpy) + "</span></div>" +
             '<div class="asset-meta">' +
               '<span class="tag"><span class="dot" style="display:inline-block;background:' + colorFor(h.assetClass, 0) + ';margin-right:5px"></span><b>' + esc(h.assetClass) + "</b></span>" +
-              (topExp ? '<span class="tag">実質通貨 <b>' + esc(topExp) + "</b></span>" : "") +
-              "<span class=\"tag\">分野 <b>" + esc(h.sector) + "</b></span>" +
+              (topExp ? '<span class="tag"><span class="dot" style="display:inline-block;background:' + colorFor(expKeys[0], 0) + ';margin-right:5px"></span>実質通貨 <b>' + esc(topExp) + "</b></span>" : "") +
+              '<span class="tag"><span class="dot" style="display:inline-block;background:' + colorFor(h.sector, 0) + ';margin-right:5px"></span>分野 <b>' + esc(h.sector) + "</b></span>" +
               (topMix ? '<span class="tag">内訳 ' + esc(topMix) + "</span>" : "") +
               '<span class="tag">' + (h.updatedAt ? "更新 " + esc(fmtMonthDayJst(h.updatedAt)) : "更新日不明") + "</span>" +
             "</div>" +
@@ -3252,14 +3260,7 @@
         fireFieldHTML("取り崩し率（%・参考）", "withdrawalRatePct", String(f.withdrawalRatePct), "pct", "参考値です。取り崩し率ベースの簡易必要額（年間取り崩し額÷この率）も併記しますが、主基準は「想定寿命まで持つ必要額」です。4%が目安。") +
         fireFieldHTML("インフレ率（年 %）", "inflationPct", String(f.inflationPct), "pct") +
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
-        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : "") +
-        '<div class="field" style="margin-top:16px"><span class="flabel">感度表「前提を変えた場合」の幅</span>' +
-        '<span class="hint">下の数値で感度表のパターンを作ります。初期値は支出±500,000円・月積立±50,000円・インフレ代替2.0%など。</span></div>' +
-        fireFieldHTML("感度表：年間支出の増減（円）", "sensSpendingDelta", String(fNorm.sensSpendingDelta), "yen") +
-        fireFieldHTML("感度表：月積立の増減（円）", "sensSavingDelta", String(fNorm.sensSavingDelta), "yen") +
-        fireFieldHTML("感度表：インフレ率の代替値（年 %）", "sensInflationPct", String(fNorm.sensInflationPct), "pct") +
-        fireFieldHTML("感度表：悪い方向のインフレ加算（%）", "sensBadInflationDeltaPct", String(fNorm.sensBadInflationDeltaPct), "pct") +
-        fireFieldHTML("感度表：パート終了年齢の代替値（歳）", "sensSideEndAge", String(fNorm.sensSideEndAge), "int"),
+        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : ""),
         !(f.annualSpending > 0));
       // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
@@ -3327,73 +3328,6 @@
           (reachAge !== null ? reachAge + "歳（あと" + years + "年）" : L + "歳までに到達しません") + "</span></p>" +
         '<p style="margin:10px 0 0"><span class="fire-stat-label">取り崩しを始めた場合</span><br><span class="fire-mid num">' +
           (depleteAge !== null ? depleteAge + "歳で資産が尽きる計算" : L + "歳まで資産が持つ計算") + "</span></p></section>";
-    }
-    // 前提を変えた場合の感度表。現在の設定を基準に、前提だけ差し替えて
-    // computeFire を再利用する。設定のコピーだけを触るので、保存データは
-    // 変わらない。必要資産は「今あれば想定寿命まで持つ額」で、将来の
-    // 支出はインフレ込みで計算している（到達時点の名目額ではない）。
-    function fireSensitivityHTML(total, f, res) {
-      var base = normalizeFireSettings(f);
-      var altInflation = base.inflationPct === base.sensInflationPct
-        ? Math.min(30, base.sensInflationPct + 1) : base.sensInflationPct;
-      var badInflation = Math.min(30, Math.max(-20, base.inflationPct + base.sensBadInflationDeltaPct));
-      var patterns = [
-        { label: "現在の設定（基準）", patch: {} },
-        { label: "年間支出 −" + fmtYen(base.sensSpendingDelta), patch: { annualSpending: Math.max(0, base.annualSpending - base.sensSpendingDelta) } },
-        { label: "年間支出 ＋" + fmtYen(base.sensSpendingDelta), patch: { annualSpending: base.annualSpending + base.sensSpendingDelta } },
-        { label: "インフレ率 " + fmtPct(altInflation), patch: { inflationPct: altInflation } },
-        { label: "月積立 ＋" + fmtYen(base.sensSavingDelta), patch: { monthlySaving: base.monthlySaving + base.sensSavingDelta } },
-        { label: "月積立 −" + fmtYen(base.sensSavingDelta), patch: { monthlySaving: Math.max(0, base.monthlySaving - base.sensSavingDelta) } }
-      ];
-      if (base.sideIncomeEndAge !== base.sensSideEndAge && base.sideIncome > 0) {
-        patterns.push({ label: "パート収入の終了 " + base.sensSideEndAge + "歳", patch: { sideIncomeEndAge: base.sensSideEndAge } });
-      }
-      patterns.push(
-        { label: "リターンは期待値（株式" + fmtPct(base.expectedReturns["株式"]) + "など）",
-          patch: { classReturns: Object.assign({}, base.expectedReturns) } },
-        { label: "良い方向まとめ（支出−" + fmtYen(base.sensSpendingDelta) + "・インフレ" + fmtPct(base.sensInflationPct) + "・積立＋" + fmtYen(base.sensSavingDelta) + "）",
-          patch: { annualSpending: Math.max(0, base.annualSpending - base.sensSpendingDelta),
-                   inflationPct: base.sensInflationPct, monthlySaving: base.monthlySaving + base.sensSavingDelta } },
-        { label: "悪い方向まとめ（支出＋" + fmtYen(base.sensSpendingDelta) + "・インフレ" + fmtPct(badInflation) + "・積立−" + fmtYen(base.sensSavingDelta) + "）",
-          patch: { annualSpending: base.annualSpending + base.sensSpendingDelta,
-                   inflationPct: badInflation,
-                   monthlySaving: Math.max(0, base.monthlySaving - base.sensSavingDelta) } }
-      );
-      function yenDiff(v, baseV) {
-        var d = v - baseV;
-        if (Math.abs(d) < 0.5) return "（±0円）";
-        return "（" + (d > 0 ? "＋" : "−") + fmtYen(Math.abs(d)) + "）";
-      }
-      function reachText(age, years, baseAge, isBase) {
-        if (age === null) {
-          return "到達しません" + (!isBase && baseAge !== null ? "（基準は到達）" : "");
-        }
-        var t = age + "歳（あと" + years + "年";
-        if (!isBase) {
-          if (baseAge === null) t += "、基準は到達せず";
-          else if (age !== baseAge) t += "、基準" + (age > baseAge ? "＋" : "−") + Math.abs(age - baseAge) + "年";
-          else t += "、基準と同じ";
-        }
-        return t + "）";
-      }
-      var rows = patterns.map(function(p, i) {
-        var settings = Object.assign({}, base, p.patch, { crashEnabled: false });
-        var r = i === 0 ? res : computeFire(total, settings, state.assets);
-        var isBase = i === 0;
-        return '<div style="border-top:1px solid var(--border);padding:10px 0">' +
-          '<p style="margin:0;font-weight:700;font-size:14px">' + esc(p.label) + "</p>" +
-          '<p class="num" style="margin:4px 0 0;font-size:14px;line-height:1.8">' +
-          "サイド 必要 " + fmtYen(r.targetSide) + (isBase ? "" : yenDiff(r.targetSide, res.targetSide)) +
-          "・到達 " + reachText(r.reachAgeSide, r.yearsSide, res.reachAgeSide, isBase) + "<br>" +
-          "完全 必要 " + fmtYen(r.targetFull) + (isBase ? "" : yenDiff(r.targetFull, res.targetFull)) +
-          "・到達 " + reachText(r.reachAgeFull, r.yearsFull, res.reachAgeFull, isBase) +
-          "</p></div>";
-      }).join("");
-      return '<section class="card fold-card"><details data-fold="fire-sensitivity"' + foldOpenAttr("fire-sensitivity", false) + '>' +
-        '<summary>前提を変えた場合</summary><div class="fold-body">' +
-        '<p class="note" style="margin:10px 0 0">現在の設定を基準に、前提だけ変えた試算です。設定は変わりません。必要資産は「今あれば' +
-        res.longevityAge + '歳まで持つ額」で、将来の支出はインフレ込みで計算しています。</p>' +
-        '<div style="margin-top:6px">' + rows + "</div></div></details></section>";
     }
     function updateFireResults() {
       var box = document.getElementById("fireResults");
@@ -3472,17 +3406,16 @@
       }
       // Chart
       var series = [
-        { label: "資産", color: "#527ca3", points: res.series.map(function(p){ return { x: p.age, y: p.balance }; }) },
-        { label: "完全FIRE必要額（" + res.longevityAge + "歳まで持つ）", color: "#cf7d88", points: res.series.map(function(p){ return { x: p.age, y: Number.isFinite(p.targetFull) ? p.targetFull : NaN }; }) },
-        { label: "サイドFIRE必要額（" + res.longevityAge + "歳まで持つ）", color: "#6d9448", points: res.series.map(function(p){ return { x: p.age, y: Number.isFinite(p.targetSide) ? p.targetSide : NaN }; }) }
+        { label: "資産", color: "#4a76a8", points: res.series.map(function(p){ return { x: p.age, y: p.balance }; }) },
+        { label: "完全FIRE必要額（" + res.longevityAge + "歳まで持つ）", color: "#c65d7b", points: res.series.map(function(p){ return { x: p.age, y: Number.isFinite(p.targetFull) ? p.targetFull : NaN }; }) },
+        { label: "サイドFIRE必要額（" + res.longevityAge + "歳まで持つ）", color: "#4e7a30", points: res.series.map(function(p){ return { x: p.age, y: Number.isFinite(p.targetSide) ? p.targetSide : NaN }; }) }
       ];
       if (res.crashSeries) {
-        series.push({ label: "資産（暴落ケース）", color: "#c99a3c", dash: true, points: res.crashSeries.map(function(p){ return { x: p.age, y: p.balance }; }) });
+        series.push({ label: "資産（暴落ケース）", color: "#c99a2e", dash: true, points: res.crashSeries.map(function(p){ return { x: p.age, y: p.balance }; }) });
       }
       html += foldCardHTML("fire-chart", "資産推移の見通し",
         lineChartSVG(series, function(x){ return x + "歳"; }, function(v){ return fmtYen(v); }, 250) +
         '<p class="note" style="margin-top:10px">資産の線は完全FIRE到達まで積立＋運用益、到達後は年間支出を取り崩す前提。目標額はインフレ率で毎年調整。' + (f.taxEnabled ? "税・社保を考慮するため、取り崩し額は課税の目減り分と退職後の公的負担を割り増した額面ベースです。" : "") + "</p>");
-      html += fireSensitivityHTML(total, f, res);
       box.innerHTML = html;
       bindFolds();
     }
@@ -3498,7 +3431,7 @@
         html += '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">まだ記録がありません。概要の「今の資産を記録する」で総資産と内訳が残り、推移グラフが描かれます。</p>';
       } else {
         if (snaps.length >= 2) {
-          var series = [{ label: "総資産", color: "#5b7fa6", points: snaps.map(function(s){ return { x: (Date.parse(s.recordedAt) || 0) / 86400000, y: s.totalJpy }; }) }];
+          var series = [{ label: "総資産", color: "#4a76a8", points: snaps.map(function(s){ return { x: (Date.parse(s.recordedAt) || 0) / 86400000, y: s.totalJpy }; }) }];
           html += lineChartSVG(series, function(x) {
             return new Date(x * 86400000).toLocaleDateString("ja-JP", { year: "2-digit", month: "numeric", day: "numeric" });
           }, function(v){ return fmtYen(v); }, 220);
