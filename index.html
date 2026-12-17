@@ -87,18 +87,18 @@
       .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: 0.01em; }
       .wrap { max-width: 880px; margin: 0 auto; padding: 16px 16px 8px; }
       @media (min-width: 721px) { .wrap { padding-top: 24px; } }
-      .stack > * + * { margin-top: 20px; }
+      .stack > * + * { margin-top: 14px; }
 
       .card {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: var(--radius);
         box-shadow: var(--shadow-card);
-        padding: 20px;
+        padding: 18px;
       }
       .card h2, .section-title {
         font-size: 17px; font-weight: 700; line-height: 1.35;
-        margin: 0 0 16px; letter-spacing: -0.01em;
+        margin: 0 0 12px; letter-spacing: -0.01em;
       }
       .dim { color: var(--dim); }
       .small { font-size: 13px; }
@@ -348,6 +348,18 @@
       .bd-switch .chip { flex:1 1 auto; }
       .compact-details { margin-top:12px; }
       .compact-details > summary { cursor:pointer; font-size:14px; font-weight:700; color:var(--accent-strong); padding:6px 0; }
+      /* ---------- Folds (details) ---------- */
+      .fold-card { padding: 6px 18px; }
+      .fold-card > details > summary, .fold-inline > summary {
+        cursor: pointer; font-size: 16px; font-weight: 700; line-height: 1.4;
+        padding: 10px 0; min-height: 2.25rem; list-style-position: outside;
+      }
+      .fold-body { padding: 2px 0 12px; }
+      .fold-inline { margin-top: 14px; border-top: 1px solid var(--border); }
+      .fold-inline > summary { font-size: 14.5px; color: var(--accent-strong); }
+      #fireResults > section { margin-top: 14px; }
+      #fireResults > .fire-grid { margin-top: 0; }
+      .advice-summary { font-size: 14.5px; line-height: 1.75; margin: 0; }
       .summary-preview pre { margin: 0; padding: 0 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.8; color: var(--text); max-height: 420px; overflow: auto; }
     </style>
   </head>
@@ -1806,6 +1818,23 @@
       if (b) goTab(b.getAttribute("data-tab"));
     });
 
+    // 折りたたみの開閉状態。再描画（チェック切替・結果更新）でも保持する。
+    var openFolds = {};
+    function foldOpenAttr(id, openDefault) {
+      var open = Object.prototype.hasOwnProperty.call(openFolds, id) ? openFolds[id] : !!openDefault;
+      return open ? " open" : "";
+    }
+    function foldCardHTML(id, title, body, openDefault) {
+      return '<section class="card fold-card"><details data-fold="' + id + '"' + foldOpenAttr(id, openDefault) +
+        '><summary>' + esc(title) + '</summary><div class="fold-body">' + body + "</div></details></section>";
+    }
+    function bindFolds() {
+      document.querySelectorAll("[data-fold]").forEach(function(el) {
+        if (el.dataset.foldBound) return;
+        el.dataset.foldBound = "1";
+        el.addEventListener("toggle", function() { openFolds[el.getAttribute("data-fold")] = el.open; });
+      });
+    }
     function render() {
       var view = document.getElementById("view");
       if (currentTab === "dashboard") view.innerHTML = dashboardHTML();
@@ -1935,13 +1964,14 @@
               : '<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:13px" data-action="ask-delete-cash-lock" data-id="' + esc(it.id) + '">削除</button>') +
           "</div></div>";
       }).join("");
-      return '<section class="card"><h2>現金のロック分</h2>' +
+      var lockT = cashLockTotals();
+      return foldCardHTML("assets-cash-lock",
+        "現金のロック分（ロック " + fmtYen(lockT.lock) + "／余剰 " + fmtYen(lockT.surplus) + "）",
         '<p class="dim" style="font-size:14px;margin:0 0 6px">現金のうち目的が決まっている分（生活防衛・暴落用・頭金現金など）。余剰資金＝現金合計−ロック分。「300万」入力可。確定（欄を離れる／Enter）で保存。</p>' +
         '<p class="num" id="cashLockSummary" style="margin:0 0 4px;font-size:14px">' + cashLockSummaryInner() + "</p>" +
         '<p class="small" id="cashLockFeedback" role="status" style="margin:0;color:var(--green);font-weight:700"></p>' +
         rows +
-        '<div class="btn-row"><button type="button" class="btn-ghost" data-action="add-cash-lock">＋ 項目を追加</button></div>' +
-        "</section>";
+        '<div class="btn-row"><button type="button" class="btn-ghost" data-action="add-cash-lock">＋ 項目を追加</button></div>');
     }
     function breakdownCardHTML(holdings, total, byClass, byCurrency, mix) {
       var modes = [["class","資産クラス別"],["currency","通貨別"],["sector","分野別"]];
@@ -1952,12 +1982,12 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details"><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国除く先進国株） 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
+          '<details class="compact-details" data-fold="bd-currency-note"' + foldOpenAttr("bd-currency-note", false) + '><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国除く先進国株） 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
             '<div style="flex:1 1 220px">' + sliceListHTML(mix.slices) + "</div></div>" +
-            '<details class="compact-details"><summary>集計の前提</summary><p class="note">分母は投資総資産（' + fmtYen(mix.investedTotal) + '＝現金クラスを除いた合計）。' +
+            '<details class="compact-details" data-fold="bd-sector-note"' + foldOpenAttr("bd-sector-note", false) + '><summary>集計の前提</summary><p class="note">分母は投資総資産（' + fmtYen(mix.investedTotal) + '＝現金クラスを除いた合計）。' +
             (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は分母から除外。" : "") +
             "分母には年金・暗号資産・コモディティを含み、国債は「債券」分野に含めます。分野内訳は2026年11月末の指数構成に基づく概算。消費財は一般消費財＋生活必需品、年金は全世界株式として推定。</p></details>"
           : '<p class="dim" style="font-size:14px;margin:0">分野に割り当てられる資産がまだありません。</p>';
@@ -2042,7 +2072,7 @@
 
       var html = '<div class="stack">';
       // Hero card: total + FIRE progress in one
-      html += '<section class="card" style="padding:24px">';
+      html += '<section class="card" style="padding:20px">';
       html += '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">' +
         '<div style="min-width:0"><p style="margin:0;font-size:13px;font-weight:700;letter-spacing:0.04em;color:var(--dim)">総資産</p>' +
         '<p style="margin:4px 0 0;font-size:clamp(32px,8.6vw,48px);font-weight:800;line-height:1.15;overflow-wrap:anywhere">' + bigYenHTML(total) + "</p></div>" +
@@ -2060,7 +2090,7 @@
         html += '<p class="num" style="margin:0;font-size:15px"><b>FIREまで</b>　サイドFIRE ' +
           (fireRes.yearsSide !== null ? "あと" + fireRes.yearsSide + "年（" + fireRes.reachAgeSide + "歳）" : "到達時期は未定") +
           " ／ 完全FIRE " + (fireRes.yearsFull !== null ? "あと" + fireRes.yearsFull + "年（" + fireRes.reachAgeFull + "歳）" : "到達時期は未定") + "</p>";
-        html += '<details class="compact-details"><summary>FIREの進捗の詳細</summary><div style="display:grid;gap:16px;margin-top:8px">' +
+        html += '<details class="compact-details" data-fold="dash-fire-detail"' + foldOpenAttr("dash-fire-detail", false) + '><summary>FIREの進捗の詳細</summary><div style="display:grid;gap:16px;margin-top:8px">' +
           fireProgressRowHTML("サイドFIRE", "var(--green)", fireRes.targetSide, total, fireRes.progressSide, fireRes.reachAgeSide, fireRes.yearsSide) +
           fireProgressRowHTML("完全FIRE", "var(--accent)", fireRes.targetFull, total, fireRes.progressFull, fireRes.reachAgeFull, fireRes.yearsFull) +
           '</div><button type="button" data-action="go-fire" style="border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);padding:7px 13px;font-size:13px;font-weight:700;margin-top:10px">FIREタブで詳しく見る →</button></details>';
@@ -2079,15 +2109,17 @@
       html += breakdownCardHTML(holdings, total, byClass, byCurrency, mix);
 
       // Rule-based advice (no external AI in this static edition)
-      html += '<section class="card"><details><summary style="cursor:pointer;font-size:17px;font-weight:700">アドバイスを見る</summary>' + adviceHTML(byClass, byCurrency, mix, fireRes, total) + "</details></section>";
+      html += '<section class="card"><h2>アドバイス</h2>' + adviceSummaryHTML(byClass, byCurrency, mix, fireRes, total) +
+        '<details class="fold-inline" data-fold="dash-advice"' + foldOpenAttr("dash-advice", false) + '><summary>詳細を見る</summary>' +
+        adviceHTML(byClass, byCurrency, mix, fireRes, total) + "</details></section>";
 
       // AI consultation summary (copy & paste into a chat)
-      html += '<section class="card"><details><summary style="cursor:pointer;font-size:17px;font-weight:700">AIに相談する</summary><div style="margin-top:12px">' +
+      html += '<section class="card fold-card"><details data-fold="dash-ai"' + foldOpenAttr("dash-ai", false) + '><summary>AIに相談する</summary><div class="fold-body"><div style="margin-top:12px">' +
         '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・目標配分・FIRE条件を文章にまとめます（資産一覧含む）。コピーしてチャットに貼って相談できます。要約はこの端末内で作成され、自動送信はされません。</p>' +
         '<div class="btn-row"><button type="button" class="btn-primary" data-action="copy-ai-summary">AI相談用の要約をコピー</button>' +
         '<span class="small" id="aiCopyFeedback" role="status" style="align-self:center"></span></div>' +
         '<details class="summary-preview"><summary>要約の内容を確認する</summary><pre id="aiSummaryPreview">' + esc(buildAiSummaryText()) + "</pre></details>" +
-        '<p class="note" style="margin-top:10px">貼る前に聞きたいことを1〜2行書き足すと具体的になります（例：「リバランスすべき？」）。</p></div></details></section>';
+        '<p class="note" style="margin-top:10px">貼る前に聞きたいことを1〜2行書き足すと具体的になります（例：「リバランスすべき？」）。</p></div></div></details></section>';
       html += "</div>";
       return html;
     }
@@ -2334,6 +2366,17 @@
       return '<ul class="advice-list">' + items.map(function(t) {
         return '<li><span class="advice-mark ' + (kind === "good" ? "advice-mark-good" : "advice-mark-warn") + '" aria-hidden="true">' + mark + "</span><span>" + esc(t) + "</span></li>";
       }).join("") + "</ul>";
+    }
+    // アドバイスの要点1〜2行。詳細数字は折りたたみ内の adviceHTML へ。
+    function adviceSummaryHTML(byClass, byCurrency, mix, fireRes, total) {
+      var adv = buildAdvice(byClass, byCurrency, mix, fireRes, total);
+      var line = "気になる点 " + adv.warn.length + "件／良い点 " + adv.good.length + "件";
+      var first = adv.warn.length > 0 ? adv.warn[0] : (adv.good.length > 0 ? adv.good[0] : "");
+      // 最初の1文だけを要点として出す（数字はそのまま保持）。
+      var dot = first.indexOf("。");
+      if (dot > 0) first = first.slice(0, dot + 1);
+      return '<p class="advice-summary"><b>' + esc(line) + "</b>" +
+        (first ? "<br>" + esc(first) : "") + "</p>";
     }
     function adviceHTML(byClass, byCurrency, mix, fireRes, total) {
       var adv = buildAdvice(byClass, byCurrency, mix, fireRes, total);
@@ -2600,12 +2643,13 @@
         '<div class="field"><span class="flabel">資産クラス</span>' + chipsHTML("assetClass", ASSET_CLASSES, fs.cls.assetClass) + "</div>" +
         '<div class="field"><span class="flabel">通貨（代表）</span>' + chipsHTML("currency", CURRENCIES, fs.cls.currency) + '<span class="hint">代表通貨の目安です。通貨別割合と為替試算は下の「通貨エクスポージャーの内訳（実質）」で集計します。</span></div>' +
         '<div class="field"><span class="flabel">分野（代表）</span>' + chipsHTML("sector", SECTORS, fs.cls.sector) + "</div>" +
+        '<details class="fold-inline" data-fold="form-mix"' + foldOpenAttr("form-mix", false) + '><summary>内訳の詳細設定（分野・通貨 %）</summary><div class="fold-body">' +
         '<div class="field"><span class="flabel">分野の内訳（%）</span>' +
           '<div id="mixEditor">' + mixEditorInnerHTML() + "</div>" +
         "</div>" +
         '<div class="field"><span class="flabel">通貨エクスポージャーの内訳（%・実質）</span>' +
           '<div id="curMixEditor">' + curMixEditorInnerHTML() + "</div>" +
-        "</div>" +
+        "</div></div></details>" +
         '<p class="msg-err' + (fs.error ? "" : " hidden") + '" id="formError" role="alert" style="margin:0 0 12px">' + esc(fs.error || "") + "</p>" +
         '<div class="btn-row" style="margin-top:4px">' +
           '<button type="button" class="btn-primary" data-action="save-asset">' + (fs.mode === "edit" ? "更新する" : "追加する") + "</button>" +
@@ -2707,10 +2751,10 @@
           "</span>" +
         "</div>";
       }).join("");
-      return '<section class="card"><h2>目標額（円）とリバランス提案</h2>' +
+      return foldCardHTML("assets-targets", "目標額（円）とリバランス提案",
         '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は円額で入力（「2000万」可）。右に達成時の総資産比を表示。空欄は未設定で推定値により自動計算中。確定で保存、空欄に戻すと未設定。</p>' + rows +
         '<p class="num" style="margin:12px 0 0;font-size:14px" id="targetSum">' + targetSumInner() + "</p>" +
-        '<div id="rebalanceBox">' + rebalanceHTML() + "</div></section>";
+        '<div id="rebalanceBox">' + rebalanceHTML() + "</div>");
     }
     function targetSumInner() {
       var total = totalOf(state.assets);
@@ -3010,15 +3054,17 @@
       html += '<div class="chips" role="tablist" aria-label="シミュレーションの種類">' + modes.map(function(m) {
         return '<button type="button" class="chip" data-sim-mode="' + m.id + '" aria-pressed="' + (simState.mode === m.id) + '">' + m.label + "</button>";
       }).join("") + "</div>";
-      html += '<div style="margin-top:10px">';
+      // 主操作（シナリオ選択・一律スライダー・目標レート）だけ先に出し、
+      // 細かい設定と前提文は結果の下の折りたたみへ寄せる。
+      var primary = "", secondary = "";
       if (simState.mode === "scenario") {
-        html += '<div class="chips">' + CRASH_SCENARIOS.map(function(sc) {
+        primary += '<div class="chips" style="margin-top:10px">' + CRASH_SCENARIOS.map(function(sc) {
           return '<button type="button" class="chip" data-sim-scenario="' + sc.id + '" aria-pressed="' + (simState.scenarioId === sc.id) + '">' + sc.name + "</button>";
         }).join("") + "</div>";
         var sc2 = CRASH_SCENARIOS.find(function(s){ return s.id === simState.scenarioId; });
-        if (sc2) html += '<p class="note" style="margin:10px 0 0">' + esc(sc2.note) + "（下落率はクラス別の目安。実際の値動きとは異なります）</p>";
+        if (sc2) secondary += '<p class="note" style="margin:0">' + esc(sc2.note) + "（下落率はクラス別の目安。実際の値動きとは異なります）</p>";
       } else if (simState.mode === "uniform") {
-        html += sliderRowHTML("一律の下落率（現金・国債は除く）", "uniform", simState.uniformPct, 0, 100);
+        primary += '<div style="margin-top:6px">' + sliderRowHTML("一律の下落率（現金・国債は除く）", "uniform", simState.uniformPct, 0, 100) + "</div>";
       } else if (simState.mode === "custom") {
         if (!simState.custom || simState.customScenarioId !== simState.scenarioId) {
           // カスタムの初期値は選択中シナリオの下落率に連動させる。
@@ -3028,26 +3074,33 @@
           simState.customScenarioId = simState.scenarioId;
         }
         var present = aggregate(holdings, "assetClass").map(function(s){ return s.name; });
-        html += present.map(function(c) {
+        secondary += present.map(function(c) {
           return sliderRowHTML(c + "の下落率", "custom:" + c, Number(simState.custom[c]) || 0, 0, 100);
         }).join("");
       } else if (simState.mode === "fx") {
         var quickRates = [100, 120, 140, 160, 180, 200];
-        html += '<label class="field"><span class="flabel">現在の想定レート（ドル円）</span>' +
+        primary += '<div class="slider-row" style="margin-top:6px"><div class="slider-head"><span>目標レート（ドル円）</span>' +
+          '<span class="val num" id="sv-fxTarget">' + esc(fxTargetLabel()) + '</span></div>' +
+          '<input type="range" min="80" max="220" step="1" value="' + simState.fxTargetRate + '" data-slider="fxTarget" aria-label="目標レート（ドル円）"></div>';
+        secondary += '<label class="field"><span class="flabel">現在の想定レート（ドル円）</span>' +
           '<span style="display:flex;align-items:center;gap:6px"><input class="input num" id="fxCurrentInput" type="text" inputmode="decimal" data-fx="current" value="' + esc(String(simState.fxCurrentRate)) + '" autocomplete="off" aria-label="現在の想定レート（ドル円）"><span class="target-unit">円</span></span>' +
           '<span class="hint">いまのドル円の目安（初期値155円）。目標レートまでの変動を試算します。</span></label>' +
-          '<div class="slider-row"><div class="slider-head"><span>目標レート（ドル円）</span>' +
-          '<span class="val num" id="sv-fxTarget">' + esc(fxTargetLabel()) + '</span></div>' +
-          '<input type="range" min="80" max="220" step="1" value="' + simState.fxTargetRate + '" data-slider="fxTarget" aria-label="目標レート（ドル円）"></div>' +
-          '<label class="field" style="margin-top:12px"><span class="flabel">目標レートを数字で入力（円）</span>' +
+          '<label class="field"><span class="flabel">目標レートを数字で入力（円）</span>' +
           '<span style="display:flex;align-items:center;gap:6px"><input class="input num" id="fxTargetInput" type="text" inputmode="decimal" data-fx="target" value="' + esc(String(simState.fxTargetRate)) + '" autocomplete="off" aria-label="目標レートを数字で入力"><span class="target-unit">円</span></span></label>' +
           '<p class="small dim" style="margin:0 0 6px">クイック選択：</p><div class="chips">' + quickRates.map(function(q) {
             return '<button type="button" class="chip" data-fx-quick="' + q + '" aria-pressed="' + (Number(simState.fxTargetRate) === q) + '">' + q + "円</button>";
           }).join("") + "</div>" +
           '<p class="note" style="margin:10px 0 0">前提：通貨内訳（実質）で按分して再評価。円部分は不変。米ドル部分はドル円変動率（目標レート÷現在の想定レート−1）で増減し、ユーロ・英ポンド・スイスフラン・暗号資産・その他も同じ変動率で動く簡易試算（実際の他通貨はドル円と連動しない場合あり）。ゴールドは別枠表示だが、ヘッジなしはドル円連動、ヘッジありは不変。内訳は資産タブの編集で変更可。</p>';
       }
-      html += "</div>";
-      html += '<div id="simResult" style="margin-top:18px;border-top:1px solid var(--border);padding-top:18px"></div>';
+      html += primary;
+      html += '<div id="simResult" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px"></div>';
+      if (secondary) {
+        var foldTitle = simState.mode === "custom" ? "クラス別の下落率を設定"
+          : simState.mode === "fx" ? "レートの詳細設定・前提" : "前提";
+        html += '<details class="fold-inline" data-fold="sim-settings-' + simState.mode + '"' +
+          foldOpenAttr("sim-settings-" + simState.mode, simState.mode === "custom") +
+          '><summary>' + foldTitle + '</summary><div class="fold-body">' + secondary + "</div></details>";
+      }
       html += "</section></div>";
       return html;
     }
@@ -3095,6 +3148,7 @@
       html += '<p class="note" style="margin-top:12px">棒＝' + afterLabel + 'の金額。長さは' + (isFx ? "通貨区分" : "クラス") + '間で同じ物差し。</p>' +
         (isFx ? '<p class="note" style="margin-top:6px">通貨別金額は実質エクスポージャーで按分。ユーロ・英ポンド・スイスフラン・ゴールド（ヘッジなし）・暗号資産・その他もドル円と同じ変動率前提。円部分とヘッジありゴールドは不変。</p>' : "");
       box.innerHTML = html;
+      bindFolds();
     }
 
     // ------------------------------------------------------------------
@@ -3126,8 +3180,11 @@
     function fireHTML() {
       var f = state.fire;
       var yen = function(v){ return v ? String(v) : ""; };
-      var html = '<div class="stack"><section class="card"><h2>FIREシミュレーションの条件</h2>' +
-        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。計算には下のFIRE計算用リターン（保守的）をクラス別に毎年一定で使う単純計算です（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
+      // 結果を先頭に置き、条件・前提の設定は折りたたみに入れる。
+      // 年間支出が未入力のときだけ条件欄を開いて入力を促す。
+      var html = '<div class="stack"><div id="fireResults"></div>' +
+        foldCardHTML("fire-conditions", "FIREシミュレーションの条件",
+        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。計算にはこの欄のFIRE計算用リターン（保守的）をクラス別に毎年一定で使う単純計算です（現金・国債は低め。積立は株式に加算、取り崩しはクラス残高比で按分）。必要資産・到達年齢・進捗は想定寿命（初期値100歳）まで資産が持つ前提。税金・社会保険料と公的年金は下の折りたたみ設定で考慮可（初期状態は考慮する）。将来の保証ではありません。</p>" +
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値100歳。この年齢まで資産が持つことを必要資産・到達年齢・進捗の基準にします。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」のような表記でも入力できます。") +
@@ -3144,12 +3201,12 @@
         fireFieldHTML("取り崩し率（%・参考）", "withdrawalRatePct", String(f.withdrawalRatePct), "pct", "参考値です。取り崩し率ベースの簡易必要額（年間取り崩し額÷この率）も併記しますが、主基準は「想定寿命まで持つ必要額」です。4%が目安。") +
         fireFieldHTML("インフレ率（年 %）", "inflationPct", String(f.inflationPct), "pct") +
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
-        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : "") +
-      "</section>";
+        (f.crashEnabled ? fireFieldHTML("暴落の下落率（%）", "crashDropPct", String(f.crashDropPct), "pct", "到達が見えた最後の年に一度だけ下落する想定。") : ""),
+        !(f.annualSpending > 0));
       // --- 平均5%目標の確認用（期待値、FIRE計算には不使用） ---
       var expNorm = normalizeFireSettings(f);
-      html += '<section class="card"><h2>平均5%目標の確認用（期待値）</h2>' +
-        '<p class="note" style="margin:0 0 12px">期待値（株式7.0%など）で現在配分の加重平均を出し、平均5%目標に届くかを見る注意喚起。FIRE計算には使わず、計算は上のFIRE計算用リターン（保守的・株式5.0%など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
+      html += foldCardHTML("fire-expected", "平均5%目標の確認用（期待値）",
+        '<p class="note" style="margin:0 0 12px">期待値（株式7.0%など）で現在配分の加重平均を出し、平均5%目標に届くかを見る注意喚起。FIRE計算には使わず、計算はFIRE計算用リターン（保守的・株式5.0%など）で行います。長期平均の目安で毎年一定ではなく、暴落年はマイナスになります。</p>' +
         '<p class="note" style="margin:0 0 14px" id="expectedReturnStatus">' + esc(expectedReturnStatusText()) + "</p>" +
         fireFieldHTML("平均リターン目標（年 %・初期値5.0%）", "expectedTargetPct", String(expNorm.expectedTargetPct), "pct", "初期値 年5.0%。−20〜30%で入力可。") +
         '<div class="field"><span class="flabel">クラス別期待値リターン（年 %）</span>' +
@@ -3157,14 +3214,12 @@
             return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="min-width:92px;font-size:14px">' + esc(c) + '</span>' +
               '<input class="input num" type="text" inputmode="decimal" data-expected-return="' + esc(c) + '" value="' + esc(String(expNorm.expectedReturns[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の期待値リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
           }).join("") +
-          '<span class="hint">初期値：株式7.0%・年金7.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。FIRE計算には影響しません。</span></div>' +
-      "</section>";
+          '<span class="hint">初期値：株式7.0%・年金7.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力可。FIRE計算には影響しません。</span></div>');
       // --- 税金・社会保険料（簡易モデル） ---
-      html += '<section class="card"><h2>税金・社会保険料</h2>' +
-        '<p class="note" style="margin:0 0 12px">簡易モデルです。実際の税額・保険料は収入内訳・自治体・控除・含み益などで変わります。前提はこの欄に明記し、数値は変更できます。</p>' +
+      var taxBody = '<p class="note" style="margin:0 0 12px">簡易モデルです。実際の税額・保険料は収入内訳・自治体・控除・含み益などで変わります。前提はこの欄に明記し、数値は変更できます。</p>' +
         '<label class="switch-row"><input type="checkbox" data-fire-tax ' + (f.taxEnabled ? "checked" : "") + "> 税金・社会保険料を考慮する</label>";
       if (f.taxEnabled) {
-        html += '<div style="margin-top:10px">' +
+        taxBody += '<div style="margin-top:10px">' +
           fireFieldHTML("パート収入の実効負担率（%）", "sideBurdenRatePct", String(f.sideBurdenRatePct), "pct", "社保＋所得税＋住民税の概算負担率。パート収入（額面）×（1−この率）を手取りとして計算します。") +
           fireFieldHTML("資産全体のNISA割合（%）", "nisaPct", String(f.nisaPct == null ? 50 : f.nisaPct), "pct", "資産全体のうちNISA保有の割合。取り崩しもこの割合でNISAから出る前提で、NISA分は非課税。") +
           fireFieldHTML("取り崩し額のうち利益部分の割合（%）", "gainSharePct", String(f.gainSharePct == null ? 50 : f.gainSharePct), "pct", "非NISA取り崩し額のうち利益（課税対象）の割合。残りは元本で非課税。") +
@@ -3173,25 +3228,23 @@
           fireFieldHTML("退職後の公的負担（年額・円）", "postRetirementBurden", String(f.postRetirementBurden == null ? 400000 : f.postRetirementBurden), "yen", "国保・国民年金・住民税などの年間負担額。取り崩し期の支出に上乗せ（インフレ調整あり）。60歳以降は国民年金分として年200,000円差し引き。「40万」入力可。") +
         "</div>";
       } else {
-        html += '<p class="note" style="margin:8px 0 0">現在は未考慮。結果は税・社会保険料を引く前です。オンにするとパート手取り換算、取り崩し課税、退職後の公的負担（国保・国民年金・住民税など）を反映します。</p>';
+        taxBody += '<p class="note" style="margin:8px 0 0">現在は未考慮。結果は税・社会保険料を引く前です。オンにするとパート手取り換算、取り崩し課税、退職後の公的負担（国保・国民年金・住民税など）を反映します。</p>';
       }
-      html += "</section>";
+      html += foldCardHTML("fire-tax", "税金・社会保険料" + (f.taxEnabled ? "（考慮する）" : "（未考慮）"), taxBody);
       // --- 公的年金 ---
       var pen = firePensionParams(f);
-      html += '<section class="card"><h2>公的年金</h2>' +
-        '<p class="note" style="margin:0 0 12px">受給開始後は、年間支出から年金収入を引いた分を取り崩します。年金額は手取り想定で入力（年金自体の税金は計算しません）。見込み額はねんきん定期便・ねんきんネットで確認を。初期値1,300,000円は、年収5,500,000円程度で40歳ごろまで厚生年金加入の場合の粗い目安です。</p>' +
+      var pensionBody = '<p class="note" style="margin:0 0 12px">受給開始後は、年間支出から年金収入を引いた分を取り崩します。年金額は手取り想定で入力（年金自体の税金は計算しません）。見込み額はねんきん定期便・ねんきんネットで確認を。初期値1,300,000円は、年収5,500,000円程度で40歳ごろまで厚生年金加入の場合の粗い目安です。</p>' +
         '<label class="switch-row"><input type="checkbox" data-fire-pension ' + (f.pensionEnabled ? "checked" : "") + "> 年金収入を考慮する</label>";
       if (f.pensionEnabled) {
-        html += '<div style="margin-top:10px">' +
+        pensionBody += '<div style="margin-top:10px">' +
           fireFieldHTML("年金額（65歳時点の見込み年額・手取り想定、円）", "pensionAnnual", String(f.pensionAnnual == null ? 1300000 : f.pensionAnnual), "yen", "65歳受給開始の場合の見込み年額。「130万」入力可。") +
           fireFieldHTML("受給開始年齢（歳）", "pensionStartAge", String(f.pensionStartAge == null ? 65 : f.pensionStartAge), "int", "60〜75歳で入力可。65歳以外は年金額が自動調整されます。") +
           '<p class="note" style="margin:0" id="pensionAdjustedNote">' + pensionAdjustedText(pen) + "</p>" +
         "</div>";
       } else {
-        html += '<p class="note" style="margin:8px 0 0">現在は未考慮（年金なし＝保守的）。オンにすると受給開始後の取り崩しから年金分を差し引きます。</p>';
+        pensionBody += '<p class="note" style="margin:8px 0 0">現在は未考慮（年金なし＝保守的）。オンにすると受給開始後の取り崩しから年金分を差し引きます。</p>';
       }
-      html += "</section>";
-      html += '<div id="fireResults"></div>';
+      html += foldCardHTML("fire-pension", "公的年金" + (f.pensionEnabled ? "（考慮する）" : "（未考慮）"), pensionBody);
       html += "</div>";
       return html;
     }
@@ -3269,11 +3322,11 @@
           "・到達 " + reachText(r.reachAgeFull, r.yearsFull, res.reachAgeFull, isBase) +
           "</p></div>";
       }).join("");
-      return '<section class="card" style="margin-top:16px"><details>' +
-        '<summary style="cursor:pointer;font-size:17px;font-weight:700">前提を変えた場合</summary>' +
+      return '<section class="card fold-card"><details data-fold="fire-sensitivity"' + foldOpenAttr("fire-sensitivity", false) + '>' +
+        '<summary>前提を変えた場合</summary><div class="fold-body">' +
         '<p class="note" style="margin:10px 0 0">現在の設定を基準に、前提だけ変えた試算です。設定は変わりません。必要資産は「今あれば' +
         res.longevityAge + '歳まで持つ額」で、将来の支出はインフレ込みで計算しています。</p>' +
-        '<div style="margin-top:6px">' + rows + "</div></details></section>";
+        '<div style="margin-top:6px">' + rows + "</div></div></details></section>";
     }
     function updateFireResults() {
       var box = document.getElementById("fireResults");
@@ -3307,7 +3360,7 @@
           return "（どちらも到達しません）";
         }
         function targetDiff(v0, v1) { var d = v1 - v0; return (d >= 0 ? "+" : "−") + fmtYen(Math.abs(d)); }
-        html += '<section class="card" style="margin-top:16px"><h2>税金・社会保険料の影響（考慮前との差）</h2>' +
+        html += foldCardHTML("fire-tax-impact", "税金・社会保険料の影響（考慮前との差）",
           '<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.9">' +
           (tax.sideGross > 0
             ? '<li>パート収入：額面 ' + fmtYen(tax.sideGross) + " → 手取り " + fmtYen(tax.sideNet) + "（実効負担率 " + fmtPct(tax.sideBurdenRatePct) + "、年 " + fmtYen(tax.sideGross - tax.sideNet) + " の負担）</li>"
@@ -3321,9 +3374,7 @@
           "<p style=\"margin:0\">完全FIREの到達：考慮前 " + ageText(res0.reachAgeFull) + " → 考慮後 <b>" + ageText(res.reachAgeFull) + "</b> " + ageDiffText(res0.reachAgeFull, res.reachAgeFull) + "</p>" +
           "<p style=\"margin:0\">サイドFIREの到達：考慮前 " + ageText(res0.reachAgeSide) + " → 考慮後 <b>" + ageText(res.reachAgeSide) + "</b> " + ageDiffText(res0.reachAgeSide, res.reachAgeSide) + "</p>" +
           "</div>" +
-          '<p class="note" style="margin-top:10px">上の公的負担は「払う側」、年金収入は「受け取る側」です。年金は下の「公的年金」をご覧ください。</p></section>';
-      } else {
-        html += '<section class="card" style="margin-top:16px"><h2>税金・社会保険料</h2><p class="dim" style="font-size:14px;margin:0;line-height:1.8">税金・社会保険料は未考慮です。上の設定をオンにすると手取り換算・取り崩し課税・退職後の公的負担を反映し、考慮前との差も表示します。</p></section>';
+          '<p class="note" style="margin-top:10px">公的負担は「払う側」、年金収入は「受け取る側」です。年金は「公的年金の反映」をご覧ください。</p>');
       }
       // --- 年金の影響（考慮しない場合との比較） ---
       if (f.pensionEnabled && res.pension && res.pension.adjustedAnnual > 0) {
@@ -3331,28 +3382,26 @@
         var resNP = computeFire(total, noPen, state.assets);
         function ageText2(a) { return a !== null ? a + "歳" : "到達しません"; }
         function targetDiff2(v0, v1) { var d = v1 - v0; return (d >= 0 ? "+" : "−") + fmtYen(Math.abs(d)); }
-        html += '<section class="card" style="margin-top:16px"><h2>公的年金の反映</h2>' +
+        html += foldCardHTML("fire-pension-impact", "公的年金の反映",
           '<p style="font-size:14px;line-height:1.9;margin:0">' + esc(pensionAdjustedText(res.pension)) + "</p>" +
           '<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;font-size:14px;line-height:1.9" class="num">' +
           "<p style=\"margin:0\">完全FIREの必要資産：年金なし " + fmtYen(resNP.targetFull) + " → 年金あり <b>" + fmtYen(res.targetFull) + "</b>（" + targetDiff2(resNP.targetFull, res.targetFull) + "）</p>" +
           "<p style=\"margin:0\">サイドFIREの必要資産：年金なし " + fmtYen(resNP.targetSide) + " → 年金あり <b>" + fmtYen(res.targetSide) + "</b>（" + targetDiff2(resNP.targetSide, res.targetSide) + "）</p>" +
           "<p style=\"margin:0\">完全FIREの到達：年金なし " + ageText2(resNP.reachAgeFull) + " → 年金あり <b>" + ageText2(res.reachAgeFull) + "</b> ／ サイドFIREの到達：年金なし " + ageText2(resNP.reachAgeSide) + " → 年金あり <b>" + ageText2(res.reachAgeSide) + "</b></p>" +
           "</div>" +
-          '<p class="note" style="margin-top:10px">受給開始前は年金なし、開始後は「年間支出＋公的負担−年金収入（0未満にしない）」を取り崩します。年金はインフレ率−0.5%で調整（マクロ経済スライド分）。年金額は手取り想定。見込み額はねんきん定期便・ねんきんネットで確認を。</p></section>';
-      } else if (!f.pensionEnabled) {
-        html += '<section class="card" style="margin-top:16px"><h2>公的年金</h2><p class="dim" style="font-size:14px;margin:0;line-height:1.8">年金収入は未考慮です（年金なし＝保守的）。上の設定をオンにすると、受給開始後の取り崩しから年金分を差し引きます。</p></section>';
+          '<p class="note" style="margin-top:10px">受給開始前は年金なし、開始後は「年間支出＋公的負担−年金収入（0未満にしない）」を取り崩します。年金はインフレ率−0.5%で調整（マクロ経済スライド分）。年金額は手取り想定。見込み額はねんきん定期便・ねんきんネットで確認を。</p>');
       }
       if (f.crashEnabled) {
-        html += '<section class="card" style="margin-top:16px"><h2>到達年に −' + f.crashDropPct + '%の暴落が起きたら</h2>';
+        var crashBody = "";
         if (res.crashSeries) {
-          html += '<p class="num" style="margin:0;font-size:15px;line-height:1.9">完全FIREの到達は ' +
+          crashBody += '<p class="num" style="margin:0;font-size:15px;line-height:1.9">完全FIREの到達は ' +
             (res.crashReachAgeFull !== null ? "<b>" + res.crashReachAgeFull + "歳</b>" : "<b>" + res.longevityAge + "歳までに到達しません</b>") +
             (res.crashReachDelayYears !== null && res.crashReachDelayYears > 0 ? "（通常ケースより <b>" + res.crashReachDelayYears + "年</b> 遅れる）" : res.crashReachDelayYears === 0 ? "（通常ケースと同年に到達）" : "") +
             "<br>取り崩し後は " + (res.crashDepletionAgeFull !== null ? res.crashDepletionAgeFull + "歳で資産が尽きる計算" : res.longevityAge + "歳まで資産が持つ計算") + " です。</p>";
         } else {
-          html += '<p class="dim" style="font-size:14px;margin:0">通常ケースで到達見込みがないため、暴落ケースは計算不可。</p>';
+          crashBody += '<p class="dim" style="font-size:14px;margin:0">通常ケースで到達見込みがないため、暴落ケースは計算不可。</p>';
         }
-        html += "</section>";
+        html += foldCardHTML("fire-crash", "到達年に −" + f.crashDropPct + "%の暴落が起きたら", crashBody);
       }
       // Chart
       var series = [
@@ -3363,11 +3412,12 @@
       if (res.crashSeries) {
         series.push({ label: "資産（暴落ケース）", color: "#c99a3c", dash: true, points: res.crashSeries.map(function(p){ return { x: p.age, y: p.balance }; }) });
       }
-      html += '<section class="card" style="margin-top:16px"><h2>資産推移の見通し</h2>' +
+      html += foldCardHTML("fire-chart", "資産推移の見通し",
         lineChartSVG(series, function(x){ return x + "歳"; }, function(v){ return fmtYen(v); }, 250) +
-        '<p class="note" style="margin-top:10px">資産の線は完全FIRE到達まで積立＋運用益、到達後は年間支出を取り崩す前提。目標額はインフレ率で毎年調整。' + (f.taxEnabled ? "税・社保を考慮するため、取り崩し額は課税の目減り分と退職後の公的負担を割り増した額面ベースです。" : "") + '</p></section>';
+        '<p class="note" style="margin-top:10px">資産の線は完全FIRE到達まで積立＋運用益、到達後は年間支出を取り崩す前提。目標額はインフレ率で毎年調整。' + (f.taxEnabled ? "税・社保を考慮するため、取り崩し額は課税の目減り分と退職後の公的負担を割り増した額面ベースです。" : "") + "</p>");
       html += fireSensitivityHTML(total, f, res);
       box.innerHTML = html;
+      bindFolds();
     }
 
     // ------------------------------------------------------------------
@@ -3388,7 +3438,9 @@
         } else {
           html += '<p class="dim" style="font-size:14px;margin:0">記録2件以上で推移グラフを表示します。</p>';
         }
-        html += '<ul class="snap-list">' + snaps.slice().reverse().map(function(s) {
+        html += '<details class="fold-inline" data-fold="data-snapshots"' + foldOpenAttr("data-snapshots", false) +
+          '><summary>記録の一覧（' + snaps.length + '件）</summary><div class="fold-body">' +
+          '<ul class="snap-list">' + snaps.slice().reverse().map(function(s) {
           var bd = Object.keys(s.breakdown).map(function(k){ return k + " " + fmtYen(s.breakdown[k]); }).join(" ・ ");
           var confirming = formState && formState.deleteSnapId === s.id;
           return "<li><div style=\"min-width:0\"><p style=\"margin:0;font-size:14px;font-weight:500\">" +
@@ -3399,11 +3451,10 @@
               ? '<button type="button" class="btn-danger" data-action="delete-snapshot" data-id="' + esc(s.id) + '">削除する</button><button type="button" class="btn-ghost" data-action="cancel-delete">やめる</button>'
               : '<button type="button" class="btn-ghost" data-action="ask-delete-snap" data-id="' + esc(s.id) + '" aria-label="記録を削除">削除</button>') +
             "</div></li>";
-        }).join("") + "</ul>";
+        }).join("") + "</ul></div></details>";
       }
       html += "</section>";
       html += '<section class="card"><h2>データの書き出し・読み込み</h2>' +
-        '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・記録・目標配分・FIRE条件をJSONに書き出せます。Muse上の版のJSONも読み込めます（形式共通）。読み込み前に置き換え内容を確認し、後は「元に戻す」で直前に1回戻せます。ファイルにない項目は現在の設定を保持します。</p>' +
         freshnessHTML(true) +
         '<div class="btn-row"><button type="button" class="btn-primary" data-action="export-json">JSONを書き出す</button>' +
         '<button type="button" class="btn-ghost" data-action="import-json">JSONを読み込む</button>' +
@@ -3412,7 +3463,10 @@
         '<p class="msg-err' + (importNotice && importNotice.err ? '' : ' hidden') + '" id="dataErr" role="alert">' + (importNotice && importNotice.err ? esc(importNotice.err) : '') + '</p>' +
         (importNotice && importNotice.ok ? '<div class="btn-row"><button type="button" class="btn-primary" data-action="go-dashboard">概要で確認する</button><button type="button" class="btn-ghost" data-action="go-assets">資産一覧を見る</button></div>' : '') +
         (hasPreImportBackup() ? '<div class="btn-row"><button type="button" class="btn-ghost" data-action="undo-import">読み込み前に戻す（元に戻す）</button></div>' : '') +
-        '<p class="note divider-note">データはこの端末のブラウザ内だけに保存。機種変更・データ消去に備え、ときどきJSON書き出しを。iPhoneではSafariとホーム画面ショートカットで保存場所が分かれることがあります。その場合は入力した側で書き出し、もう片方で読み込んでください。</p></section>';
+        '<details class="fold-inline" data-fold="data-note"' + foldOpenAttr("data-note", false) + '><summary>説明・注意</summary><div class="fold-body">' +
+        '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・記録・目標配分・FIRE条件をJSONに書き出せます。Muse上の版のJSONも読み込めます（形式共通）。読み込み前に置き換え内容を確認し、後は「元に戻す」で直前に1回戻せます。ファイルにない項目は現在の設定を保持します。</p>' +
+        '<p class="note" style="margin-top:10px">データはこの端末のブラウザ内だけに保存。機種変更・データ消去に備え、ときどきJSON書き出しを。iPhoneではSafariとホーム画面ショートカットで保存場所が分かれることがあります。その場合は入力した側で書き出し、もう片方で読み込んでください。</p>' +
+        "</div></details></section>";
       html += "</div>";
       return html;
     }
@@ -3628,6 +3682,7 @@
       fireResultsTimer = setTimeout(function(){ fireResultsTimer = null; updateFireResults(); }, 250);
     }
     function bindView() {
+      bindFolds();
       // Chips inside the asset form
       document.querySelectorAll("[data-chip-group]").forEach(function(groupEl) {
         var group = groupEl.getAttribute("data-chip-group");
