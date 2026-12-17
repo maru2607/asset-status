@@ -2,6 +2,14 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
+    <!-- Defense in depth: this page must never talk to the network.
+         All data stays in localStorage; connect-src 'none' makes the
+         browser itself block any fetch/XHR/beacon, and default-src
+         'none' blocks external scripts, styles, fonts, frames and
+         objects. Inline script/style are the app itself. Blob/data
+         images cover the favicon and the JSON export download. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
@@ -1508,16 +1516,23 @@
       } catch (e) { return null; }
     }
     function stateHasData(s) { return !!s && (s.assets.length > 0 || s.snapshots.length > 0); }
-    // Look for a usable dataset under any other storage key (older
-    // builds of this dashboard, or a renamed key). Only a payload that
-    // sanitizes to at least one asset/snapshot counts.
+    // Look for a usable dataset under a legacy storage key of THIS
+    // dashboard (older builds, or a renamed key). localStorage is
+    // shared with every other app on this origin, so only keys that
+    // are recognizably this dashboard's are ever read: the known
+    // LEGACY_KEYS list, plus names starting with asset-dashboard /
+    // assetDashboard / portfolio-compass (any separator, any case,
+    // any suffix such as -backup). Other apps' keys are never read —
+    // only their names are enumerated to find matches. Only a payload
+    // that sanitizes to at least one asset/snapshot counts.
+    var LEGACY_KEY_PATTERN = /^(asset[-_]?dashboard|portfolio[-_]?compass)([-_].*)?$/i;
     function scanLegacyKeys() {
       var keys = [];
       LEGACY_KEYS.forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); });
       try {
         for (var i = 0; i < localStorage.length; i++) {
           var k = localStorage.key(i);
-          if (k && keys.indexOf(k) < 0) keys.push(k);
+          if (k && LEGACY_KEY_PATTERN.test(k) && keys.indexOf(k) < 0) keys.push(k);
         }
       } catch (e) {}
       for (var j = 0; j < keys.length; j++) {
