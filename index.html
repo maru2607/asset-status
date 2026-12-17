@@ -360,7 +360,7 @@
     // Constants (ported from the original finance module)
     // ------------------------------------------------------------------
     var ASSET_CLASSES = ["株式","債券","国債","不動産","コモディティ","現金","暗号資産","年金","その他"];
-    var CURRENCIES = ["JPY","USD","EUR","GBP","AUD","その他"];
+    var CURRENCIES = ["JPY","USD","EUR","GBP","CHF","AUD","ゴールド","暗号資産","その他"];
     var SECTORS = ["テクノロジー","ヘルスケア","金融","消費財","エネルギー","素材","公益事業","不動産","通信","資本財","債券","コモディティ","現金","暗号資産","分散","その他"];
     var FIELD_SECTORS = ["テクノロジー","通信","ヘルスケア","金融","消費財","資本財","エネルギー","素材","公益事業","不動産","債券","コモディティ","現金","暗号資産","その他"];
 
@@ -381,17 +381,8 @@
 
     var DEFAULT_TARGETS = {"株式":60,"債券":10,"国債":0,"不動産":5,"コモディティ":5,"現金":10,"暗号資産":5,"年金":5,"その他":0};
     function defaultGuard() {
-      return {
-        downName: "頭金枠", downTarget: 10000000, cashTotal: 9190000,
-        items: [
-          { id:"guard-living", name:"生活防衛資金", current:3000000, target:3000000, inCash:true, inDown:false },
-          { id:"guard-down-cash", name:"頭金用の現金", current:1000000, target:3000000, inCash:true, inDown:true },
-          { id:"guard-crash", name:"暴落用の現金", current:2000000, target:2000000, inCash:true, inDown:false },
-          { id:"guard-jgb", name:"国債", current:5000000, target:5000000, inCash:false, inDown:true },
-          { id:"guard-vig", name:"頭金用のVIG", current:0, target:2000000, inCash:false, inDown:true },
-          { id:"guard-rakuten-vym", name:"頭金用の楽天VYM", current:0, target:0, inCash:false, inDown:true }
-        ]
-      };
+      // 旧「円の守り枠」の初期プリセットは空にする（保存済みデータは保持される）。
+      return { downName: "頭金枠", downTarget: 0, cashTotal: 0, items: [] };
     }
     function sanitizeGuard(g) {
       var out = defaultGuard();
@@ -415,11 +406,8 @@
     // 現金（普通預金）のロック分内訳。旧「円の守り枠」の現金割り当て
     // 項目（guard.items の inCash）から引き継ぐ。guardデータ自体は残す。
     function defaultCashLock() {
-      return [
-        { id: "lock-living", name: "生活防衛資金", amount: 3000000 },
-        { id: "lock-crash", name: "暴落用の現金", amount: 2000000 },
-        { id: "lock-down-cash", name: "頭金用の現金", amount: 1000000 }
-      ];
+      // 初期値は空（0円）。保存済みのロック分はそのまま保持される。
+      return [];
     }
     function cashLockFromGuard(g) {
       if (!g || !Array.isArray(g.items)) return defaultCashLock();
@@ -446,9 +434,13 @@
       });
       return out;
     }
+    // 資産クラス別の想定リターン初期値（年%）。現金・国債など増えにくい
+    // 資産に株式と同じリターンをかけないための前提で、画面で変更できる。
+    var DEFAULT_CLASS_RETURNS = {"株式":5.0,"年金":5.0,"債券":2.0,"国債":1.5,"現金":0.5,"コモディティ":2.0,"暗号資産":0.0,"不動産":3.0,"その他":3.0};
     var DEFAULT_FIRE = {
-      currentAge: 32, monthlySaving: 210000, annualReturnPct: 4,
-      annualSpending: 0, sideIncome: 0, withdrawalRatePct: 4,
+      currentAge: 32, monthlySaving: 210000, annualReturnPct: 5,
+      classReturns: Object.assign({}, DEFAULT_CLASS_RETURNS),
+      annualSpending: 0, sideIncome: 0, sideIncomeEndAge: 60, withdrawalRatePct: 4,
       inflationPct: 0, crashEnabled: false, crashDropPct: 30,
       taxEnabled: true, sideBurdenRatePct: 20,
       nisaPct: 50, gainSharePct: 50, withdrawalTaxPct: 20.315,
@@ -456,17 +448,22 @@
       longevityAge: 100,
       pensionEnabled: true, pensionAnnual: 1300000, pensionStartAge: 65
     };
+    function defaultFire() {
+      var f = Object.assign({}, DEFAULT_FIRE);
+      f.classReturns = Object.assign({}, DEFAULT_CLASS_RETURNS);
+      return f;
+    }
 
     var CRASH_SCENARIOS = [
       { id:"lehman", name:"リーマンショック級",
-        note:"2008年世界金融危機のピーク→底の下落率を目安にした想定",
-        drops:{"株式":50,"債券":10,"国債":0,"不動産":55,"コモディティ":20,"現金":0,"暗号資産":75,"年金":35} },
+        note:"2008年世界金融危機を目安にした、円換算ベースのストレス想定（円高の影響込み）。債券・国債は当時むしろ買われたため下落なしとしています",
+        drops:{"株式":55,"債券":0,"国債":0,"不動産":30,"コモディティ":10,"現金":0,"暗号資産":75,"年金":50,"その他":30} },
       { id:"it", name:"ITバブル崩壊級",
-        note:"2000〜2002年の下落を目安にした想定（ハイテク中心に大きく下落）",
-        drops:{"株式":45,"債券":0,"国債":0,"不動産":25,"コモディティ":10,"現金":0,"暗号資産":80,"年金":30} },
+        note:"2000〜2002年の下落を目安にした、円換算ベースのストレス想定。債券・ゴールド中心のコモディティは当時上昇したため下落なしとしています",
+        drops:{"株式":50,"債券":0,"国債":0,"不動産":20,"コモディティ":0,"現金":0,"暗号資産":80,"年金":45,"その他":30} },
       { id:"corona", name:"コロナショック級",
-        note:"2020年2〜3月の急落を目安にした想定",
-        drops:{"株式":30,"債券":5,"国債":0,"不動産":35,"コモディティ":15,"現金":0,"暗号資産":50,"年金":20} }
+        note:"2020年2〜3月の急落を目安にした、円換算ベースのストレス想定",
+        drops:{"株式":35,"債券":3,"国債":0,"不動産":15,"コモディティ":10,"現金":0,"暗号資産":50,"年金":30,"その他":20} }
     ];
 
     // ------------------------------------------------------------------
@@ -498,9 +495,9 @@
         result:{ assetClass:"株式", currency:"USD", sector:"分散" } },
       { words:["VGK","欧州","ヨーロッパ","ユーロ"],
         result:{ assetClass:"株式", currency:"EUR", sector:"分散" } },
+      { words:["新興国","VWO","エマージング","EMERGING"],
+        result:{ assetClass:"株式", currency:"その他", sector:"分散" } },
       { words:["VEA","先進国","全世界","オールカントリー","オルカン","MSCI","ACWI","2559","2513"],
-        result:{ assetClass:"株式", currency:"USD", sector:"分散" } },
-      { words:["新興国","VWO","エマージング"],
         result:{ assetClass:"株式", currency:"USD", sector:"分散" } },
       { words:["TOPIX","日経","日本株","1306"],
         result:{ assetClass:"株式", currency:"JPY", sector:"分散" } },
@@ -521,7 +518,9 @@
       ["SCHD", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["SPXL", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["SOXL", { assetClass:"株式", currency:"USD", sector:"テクノロジー" }],
-      ["1489", { assetClass:"株式", currency:"JPY", sector:"分散" }]
+      ["1489", { assetClass:"株式", currency:"JPY", sector:"分散" }],
+      ["VTI", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["VT", { assetClass:"株式", currency:"USD", sector:"分散" }]
     ];
     // 「DC」「BTC」「ETH」は単語境界で判定する（VDC等の部分一致を防ぐ）。
     function hasWordToken(normalized, token) {
@@ -541,7 +540,8 @@
         return res;
       }
       for (var t = 0; t < TICKER_RULES.length; t++) {
-        if (normalized.indexOf(TICKER_RULES[t][0]) >= 0) return finish(TICKER_RULES[t][1]);
+        // ティッカーは単語境界で判定する（VTIがVTに、VDCがDCに一致しない）。
+        if (hasWordToken(normalized, TICKER_RULES[t][0])) return finish(TICKER_RULES[t][1]);
       }
       if (hasWordToken(normalized, "BTC") || hasWordToken(normalized, "ETH")) {
         return finish({ assetClass:"暗号資産", currency:"その他", sector:"暗号資産" });
@@ -617,12 +617,12 @@
       if (has("VIG")) return Object.assign({}, MIX_VIG);
       if (has("HDV","SCHD","高配当","配当")) return Object.assign({}, MIX_DIVIDEND);
       if (has("S&P","Ｓ＆Ｐ","VOO","SPY","IVV","SPXL")) return Object.assign({}, MIX_SP500);
-      if (has("全世界","オールカントリー","オルカン","ACWI","VT","2559")) return Object.assign({}, MIX_WORLD);
-      if (has("新興国","VWO","エマージング")) return Object.assign({}, MIX_EMERGING);
+      if (hasWordToken(n, "VTI") || has("全米","米国株式","米国株","アメリカ")) return Object.assign({}, MIX_SP500);
+      if (has("全世界","オールカントリー","オルカン","ACWI","2559") || hasWordToken(n, "VT")) return Object.assign({}, MIX_WORLD);
+      if (has("新興国","VWO","エマージング","EMERGING")) return Object.assign({}, MIX_EMERGING);
       if (has("TOPIX","日経","日本株","1306","1489")) return Object.assign({}, MIX_JAPAN);
       if (has("VEA")) return Object.assign({}, MIX_VEA);
       if (has("先進国","MSCI","2513")) return Object.assign({}, MIX_DEVELOPED);
-      if (has("VTI","全米","米国株式","米国株","アメリカ")) return Object.assign({}, MIX_SP500);
       switch (cls.assetClass) {
         case "債券": return {"債券":100};
         case "国債": return {"債券":100};
@@ -689,7 +689,7 @@
       if (isGoldName(name)) return {"ゴールド":100};
       // 為替ヘッジありは、元の通貨が何でも円100%（ヘッジなしは対象外）
       if (has("ヘッジあり","ヘッジ有り","ヘッジ付き","ヘッジ付","為替ヘッジ有","HEDGED")) return {"JPY":100};
-      if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","BTC","ETH","リップル","XRP")) return {"暗号資産":100};
+      if (has("ビットコイン","イーサリアム","暗号資産","仮想通貨","リップル","XRP") || hasWordToken(n, "BTC") || hasWordToken(n, "ETH")) return {"暗号資産":100};
       // 現金は建て通貨そのまま（ユーロ預金・ユーロ建てMMFはユーロ100%。
       // 欧州株内訳は株式名の場合だけ使う。「MMF」だけの登録は円100%）
       if (cls.assetClass === "現金") {
@@ -697,11 +697,12 @@
         if (has("ドル","USD","外貨") || cls.currency === "USD") return {"USD":100};
         return {"JPY":100};
       }
-      if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","VT","2559")) return Object.assign({}, CUR_EXP_WORLD);
+      if (hasWordToken(n, "VTI")) return {"USD":100};
+      if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","2559") || hasWordToken(n, "VT")) return Object.assign({}, CUR_EXP_WORLD);
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
       if (has("VEA")) return Object.assign({}, CUR_EXP_VEA);
       if (has("先進国","2513")) return Object.assign({}, CUR_EXP_DEVELOPED);
-      if (has("新興国","VWO","エマージング")) return {"その他":100};
+      if (has("新興国","VWO","エマージング","EMERGING")) return {"その他":100};
       if (has("米国債","アメリカ国債","米国国債","トレジャリー","AGG","BND","BNDX","TLT")) return {"USD":100};
       if (has("NASDAQ","ナスダック","QQQ","S&P","Ｓ＆Ｐ","VYM","VOO","VTI","SPY","IVV","全米","米国","アメリカ","NYダウ","ダウ","SOXX","テクノロジー","半導体","ヘルスケア","医療","バイオ")) return {"USD":100};
       if (has("TOPIX","日経","日本株","日本株式","1306","1489","個人向け国債","国債")) return {"JPY":100};
@@ -758,6 +759,7 @@
         return { name: name, value: map[name], pct: investedTotal > 0 ? map[name] / investedTotal * 100 : 0 };
       }).filter(function(s){ return s.value > 0; })
         .sort(function(a,b){ return b.value - a.value; });
+      if (investedTotal > 0 && slices.length > 0) adjustPctSum100(slices);
       return { slices: slices, investedTotal: investedTotal, excludedTotal: excludedTotal };
     }
 
@@ -767,25 +769,25 @@
     // 金額表示は丸めない：万円・億円への換算はせず、円単位まで
     // 桁区切りつきで正確に表示する（端数は円単位にそろえるのみ）。
     function fmtYen(v) {
+      if (!Number.isFinite(v)) return "—";
       var sign = v < 0 ? "−" : "";
       return sign + Math.abs(Math.round(v)).toLocaleString("ja-JP") + "円";
     }
     function fmtYenFull(v) { return fmtYen(v); }
-    function fmtPct(v, digits) { return v.toFixed(digits == null ? 1 : digits) + "%"; }
+    function fmtPct(v, digits) { return Number.isFinite(v) ? v.toFixed(digits == null ? 1 : digits) + "%" : "—"; }
 
-    /** Parse a typed yen amount: full/half-width digits, commas, trailing 万/億. */
+    /** Parse a typed yen amount: full/half-width digits, commas, 億/万 combos
+        such as 「300万」「1億2000万」「300万5000円」「1.5億」. */
     function parseAmount(raw) {
       if (typeof raw === "number") return Number.isFinite(raw) && raw >= 0 ? raw : null;
       var normalized = String(raw == null ? "" : raw)
-        .replace(/[０-９]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xfee0); })
+        .replace(/[０-９．]/g, function(c){ return c === "．" ? "." : String.fromCharCode(c.charCodeAt(0) - 0xfee0); })
         .replace(/[,、\s¥￥円]/g, "");
       if (normalized === "") return null;
-      var mult = 1;
-      if (normalized.endsWith("億")) { mult = 100000000; normalized = normalized.slice(0, -1); }
-      else if (normalized.endsWith("万")) { mult = 10000; normalized = normalized.slice(0, -1); }
-      var num = Number(normalized);
-      if (!Number.isFinite(num) || num < 0) return null;
-      return num * mult;
+      var m = normalized.match(/^(?:(\d+(?:\.\d+)?)億)?(?:(\d+(?:\.\d+)?)万)?(\d+(?:\.\d+)?)?$/);
+      if (!m || (m[1] === undefined && m[2] === undefined && m[3] === undefined)) return null;
+      var total = (m[1] ? Number(m[1]) * 100000000 : 0) + (m[2] ? Number(m[2]) * 10000 : 0) + (m[3] ? Number(m[3]) : 0);
+      return Number.isFinite(total) && total >= 0 ? total : null;
     }
     /** Parse a typed decimal (for % fields): keeps "4.5" style input valid. */
     function parseDecimal(raw) {
@@ -813,12 +815,25 @@
       if (!(total > 0) || !Number.isFinite(targetYen) || !(targetYen > 0)) return "";
       return "達成時 総資産の" + fmtPct(targetYen / total * 100);
     }
+    // 表示割合（小数第1位）の合計が100.0%になるよう端数を最大項目で調整する。
+    function adjustPctSum100(slices) {
+      if (!slices.length) return slices;
+      slices.forEach(function(x){ x.pct = Math.round((Number.isFinite(x.pct) ? x.pct : 0) * 10) / 10; });
+      var sum = slices.reduce(function(a,x){ return a + x.pct; }, 0);
+      var diff = Math.round((100 - sum) * 10) / 10;
+      if (diff !== 0) {
+        var largest = slices.reduce(function(a,b){ return b.value > a.value ? b : a; }, slices[0]);
+        largest.pct = Math.round((largest.pct + diff) * 10) / 10;
+      }
+      return slices;
+    }
     function aggregate(holdings, key) {
       var total = totalOf(holdings), map = {};
       holdings.forEach(function(h){ map[h[key]] = (map[h[key]] || 0) + h.valueJpy; });
-      return Object.keys(map).map(function(name) {
+      var slices = Object.keys(map).map(function(name) {
         return { name: name, value: map[name], pct: total > 0 ? map[name] / total * 100 : 0 };
       }).sort(function(a,b){ return b.value - a.value; });
+      return total > 0 ? adjustPctSum100(slices) : slices;
     }
     function applyDrops(holdings, dropFor) {
       var before = totalOf(holdings), after = 0, classMap = {};
@@ -894,115 +909,298 @@
     // その年に必要な「額面の取り崩し額」。手取りで必要な額（生活費＋退職後の
     // 公的負担 − 年金収入 − パート手取り、0未満にはしない）を、取り崩し
     // 課税の目減り分だけ割り戻す。
-    function fireGrossFullAt(s, tax, g, y) {
-      var pension = firePensionParams(s);
-      var netNeed = Math.max(0, (Number(s.annualSpending) || 0) + tax.burden - firePensionAt(s, pension, y));
-      return tax.netFactor > 0 ? netNeed * Math.pow(1 + g, y) / tax.netFactor : Infinity;
+    function clampRange(v, min, max, def) {
+      var n = Number(v);
+      if (!Number.isFinite(n)) return def;
+      return Math.min(max, Math.max(min, n));
     }
-    function fireGrossSideAt(s, tax, g, y) {
-      var pension = firePensionParams(s);
-      var netRemain = Math.max(0, (Number(s.annualSpending) || 0) + tax.burden - firePensionAt(s, pension, y) - tax.sideNet);
-      return tax.netFactor > 0 ? netRemain * Math.pow(1 + g, y) / tax.netFactor : Infinity;
+    // FIRE条件を安全な範囲に丸めたコピーを返す（保存データ・入力のどちら
+    // から来ても、極端な値で計算が壊れたり Infinity/NaN が出たりしない）。
+    // クラス別リターンがない旧データは、単一の想定リターンを株式の
+    // リターンとして引き継ぐ。
+    function normalizeFireSettings(src) {
+      var s = Object.assign({}, DEFAULT_FIRE, src || {});
+      s.currentAge = Math.round(clampRange(s.currentAge, 0, 100, 32));
+      s.longevityAge = Math.round(clampRange(s.longevityAge, 0, 120, 100));
+      s.monthlySaving = Math.max(0, Number(s.monthlySaving) || 0);
+      s.annualSpending = Math.max(0, Number(s.annualSpending) || 0);
+      s.sideIncome = Math.max(0, Number(s.sideIncome) || 0);
+      s.sideIncomeEndAge = Math.round(clampRange(s.sideIncomeEndAge, 0, 100, 60));
+      s.withdrawalRatePct = clampRange(s.withdrawalRatePct, 0, 100, 4);
+      s.inflationPct = clampRange(s.inflationPct, -20, 30, 0);
+      s.crashDropPct = clampRange(s.crashDropPct, 0, 100, 30);
+      s.annualReturnPct = clampRange(s.annualReturnPct, -20, 30, DEFAULT_CLASS_RETURNS["株式"]);
+      var cr = {};
+      var srcCr = (src && src.classReturns && typeof src.classReturns === "object") ? src.classReturns : null;
+      ASSET_CLASSES.forEach(function(c) {
+        if (srcCr && Number.isFinite(Number(srcCr[c]))) cr[c] = clampRange(srcCr[c], -20, 30, DEFAULT_CLASS_RETURNS[c]);
+        else if (c === "株式" && src && Number.isFinite(Number(src.annualReturnPct))) cr[c] = s.annualReturnPct;
+        else cr[c] = DEFAULT_CLASS_RETURNS[c];
+      });
+      s.classReturns = cr;
+      s.annualReturnPct = cr["株式"];
+      return s;
     }
+    function fireClassReturns(s) { return normalizeFireSettings(s).classReturns; }
+    // 退職後の公的負担：60歳以降は国民年金保険料相当（年20万円）を差し引く。
+    function fireBurdenAt(tax, age) {
+      if (!tax.enabled) return 0;
+      return Math.max(0, tax.burden - (age >= 60 ? 200000 : 0));
+    }
+    // その年（現在から y 年後）に必要な「額面の取り崩し額」。
+    // 生活費・公的負担・パート手取りはインフレ率で膨らませ、年金は
+    // マクロ経済スライド分としてインフレ率−0.5%で調整する。
+    // パート収入は終了年齢（初期値60歳）以降は差し引かない。
+    function fireGrossAt(s, tax, g, y, side) {
+      var pension = firePensionParams(s);
+      var age = (Number(s.currentAge) || 0) + y;
+      var endAge = Math.round(clampRange(s.sideIncomeEndAge, 0, 100, 60));
+      var sideNet = (side && age < endAge) ? tax.sideNet : 0;
+      var baseNominal = ((Number(s.annualSpending) || 0) + fireBurdenAt(tax, age) - sideNet) * Math.pow(1 + g, y);
+      var pensionNominal = (pension.enabled && age >= pension.startAge)
+        ? pension.adjustedAnnual * Math.pow(Math.max(0.01, 1 + g - 0.005), y) : 0;
+      var netNeed = Math.max(0, baseNominal - pensionNominal);
+      return netNeed / Math.max(0.001, tax.netFactor);
+    }
+    function fireGrossFullAt(s, tax, g, y) { return fireGrossAt(s, tax, g, y, false); }
+    function fireGrossSideAt(s, tax, g, y) { return fireGrossAt(s, tax, g, y, true); }
     function fireLongevityAge(s) {
       var L = Math.round(Number(s.longevityAge) || 100);
       return Math.min(120, Math.max((Number(s.currentAge) || 0) + 1, L));
     }
-    // 想定寿命まで枯渇しないために、その年（year）の時点で必要な残高。
-    // 取り崩しを後ろから割り戻して求める：need_{y} = (need_{y+1} + 支出_y) / (1+r)
-    function fireRequiredSeries(s, tax, g, r, n, side) {
-      var req = new Array(n + 1);
-      var need = 0;
-      req[n] = 0;
-      for (var y = n - 1; y >= 0; y--) {
-        var spend = side ? fireGrossSideAt(s, tax, g, y) : fireGrossFullAt(s, tax, g, y);
-        need = (need + spend) / (1 + r);
-        req[y] = need;
+    // 現在の資産をクラス別残高に分ける（合計が startBalance になるよう按分）。
+    function fireClassBalances(holdings, startBalance) {
+      var bal = {};
+      ASSET_CLASSES.forEach(function(c){ bal[c] = 0; });
+      var total = 0;
+      if (Array.isArray(holdings)) holdings.forEach(function(h) {
+        if (h && bal.hasOwnProperty(h.assetClass) && Number.isFinite(h.valueJpy) && h.valueJpy > 0) {
+          bal[h.assetClass] += h.valueJpy; total += h.valueJpy;
+        }
+      });
+      if (total > 0 && startBalance > 0) {
+        ASSET_CLASSES.forEach(function(c){ bal[c] = bal[c] / total * startBalance; });
+      } else {
+        ASSET_CLASSES.forEach(function(c){ bal[c] = 0; });
+        bal["株式"] = Math.max(0, startBalance || 0);
       }
-      return req;
+      return bal;
     }
-    function fireProject(startBalance, s) {
-      var r = s.annualReturnPct / 100, g = s.inflationPct / 100;
+    function fireWeightedReturnPct(bal, classReturns) {
+      var total = ASSET_CLASSES.reduce(function(a,c){ return a + (bal[c] || 0); }, 0);
+      if (!(total > 0)) return classReturns["株式"];
+      return ASSET_CLASSES.reduce(function(a,c){ return a + (bal[c] || 0) * classReturns[c]; }, 0) / total;
+    }
+    function fireBalanceTotal(bal) {
+      return ASSET_CLASSES.reduce(function(a,c){ return a + (bal[c] || 0); }, 0);
+    }
+    // 積立期の1年：各クラスが自クラスのリターンで増え、月積立は株式に
+    // 加算する（積立分には平均半年分の運用益を付ける）。
+    function fireAccumulateStep(bal, s, classReturns) {
+      var out = {};
+      ASSET_CLASSES.forEach(function(c){ out[c] = (bal[c] || 0) * (1 + classReturns[c] / 100); });
+      out["株式"] += s.monthlySaving * 12 * (1 + classReturns["株式"] / 200);
+      return out;
+    }
+    // 取り崩し期の1年：各クラスが自クラスのリターンで増えたあと、
+    // 取り崩し額をクラス残高比で按分して引く。
+    function fireDrawdownStep(bal, classReturns, spend) {
+      var total = fireBalanceTotal(bal);
+      var out = {};
+      ASSET_CLASSES.forEach(function(c) {
+        var share = total > 0 ? (bal[c] || 0) / total : (c === "株式" ? 1 : 0);
+        out[c] = (bal[c] || 0) * (1 + classReturns[c] / 100) - spend * share;
+      });
+      return out;
+    }
+    // startYear から想定寿命まで取り崩すシミュレーション。
+    // spends[y] は現在から y 年後の額面取り崩し額（y = 0..n-1）。
+    function fireSimulateDrawdown(bal0, s, classReturns, spends, startYear) {
+      var bal = Object.assign({}, bal0);
+      var totals = {};
+      totals[startYear] = fireBalanceTotal(bal);
+      var depleteAge = null, minTotal = totals[startYear];
+      var L = fireLongevityAge(s);
+      var suffix = new Array(spends.length + 1);
+      suffix[spends.length] = 0;
+      for (var k0 = spends.length - 1; k0 >= 0; k0--) suffix[k0] = suffix[k0 + 1] + spends[k0];
+      for (var y = startYear; y < spends.length; y++) {
+        bal = fireDrawdownStep(bal, classReturns, spends[y]);
+        var total = fireBalanceTotal(bal);
+        totals[y + 1] = total;
+        if (total < minTotal) minTotal = total;
+        var age = s.currentAge + y + 1;
+        var remainingSpend = suffix[y + 1];
+        if (depleteAge === null && (total < -1 || (total <= 1 && remainingSpend > 0 && age < L))) {
+          depleteAge = age;
+        }
+      }
+      return { totals: totals, depleteAge: depleteAge, minTotal: minTotal, finalTotal: fireBalanceTotal(bal) };
+    }
+    // その年（year）の時点で、その年のクラス配分比率のまま想定寿命まで
+    // 持つために必要な総額を二分探索で求める（配列ベースで高速化）。
+    function fireRequiredAtYear(proportions, s, classReturns, spends, year, suffix, hiHint) {
+      if (!suffix) {
+        suffix = new Array(spends.length + 1);
+        suffix[spends.length] = 0;
+        for (var k = spends.length - 1; k >= 0; k--) suffix[k] = suffix[k + 1] + spends[k];
+      }
+      if (!(suffix[year] > 0)) return 0;
+      var props = [], rets = [];
+      ASSET_CLASSES.forEach(function(c) {
+        if ((proportions[c] || 0) > 1e-12) { props.push(proportions[c]); rets.push(classReturns[c] / 100); }
+      });
+      if (props.length === 0) { props = [1]; rets = [classReturns["株式"] / 100]; }
+      function enough(total) {
+        var bal = props.map(function(p){ return p * total; });
+        for (var y = year; y < spends.length; y++) {
+          var tot = 0, i;
+          for (i = 0; i < bal.length; i++) tot += bal[i];
+          var spend = spends[y];
+          var newTot = 0;
+          for (i = 0; i < bal.length; i++) {
+            var share = tot > 0 ? bal[i] / tot : (i === 0 ? 1 : 0);
+            bal[i] = bal[i] * (1 + rets[i]) - spend * share;
+            newTot += bal[i];
+          }
+          if (newTot < -1) return false;
+          if (newTot <= 0 && suffix[y + 1] > 0) return false;
+        }
+        return true;
+      }
+      var lo = 0;
+      var hi = hiHint && hiHint > 0 ? Math.max(1000000, hiHint * 1.3) : Math.max(1000000, suffix[year]);
+      while (!enough(hi) && hi < 1e15) hi *= 1.6;
+      for (var i = 0; i < 30; i++) {
+        var mid = (lo + hi) / 2;
+        if (enough(mid)) hi = mid; else lo = mid;
+      }
+      return hi;
+    }
+    function fireProject(startBalance, s, holdings) {
+      var g = s.inflationPct / 100;
       var tax = fireTaxParams(s);
-      var L = fireLongevityAge(s), n = L - s.currentAge;
-      var reqFull = fireRequiredSeries(s, tax, g, r, n, false);
-      var reqSide = fireRequiredSeries(s, tax, g, r, n, true);
-      var series = [], balance = startBalance;
-      var reachFull = null, reachSide = null, depleteFull = null, depleteSide = null;
-      var balSideDraw = null;
-      function spendingAt(y) { return fireGrossFullAt(s, tax, g, y); }
-      function sideNeedAt(y) { return fireGrossSideAt(s, tax, g, y); }
-      for (var year = 0; year <= n; year++) {
-        var age = s.currentAge + year;
-        var tF = reqFull[year], tS = reqSide[year];
-        series.push({ age: age, balance: Math.max(0, balance), targetFull: tF, targetSide: tS });
-        if (reachSide === null && balance >= tS) { reachSide = age; balSideDraw = balance; }
-        if (reachFull === null && balance >= tF && tF > 0) { reachFull = age; }
-        if (reachFull === null) {
-          balance = balance * (1 + r) + s.monthlySaving * 12;
-        } else if (depleteFull === null) {
-          balance = balance * (1 + r) - spendingAt(year);
-          if (balance <= 0 && age < L) depleteFull = age + 1;
-        }
-        if (balSideDraw !== null && depleteSide === null && reachSide !== age) {
-          balSideDraw = balSideDraw * (1 + r) - sideNeedAt(year);
-          if (balSideDraw <= 0 && age < L) depleteSide = age + 1;
-        }
-        if (age >= L) break;
+      var classReturns = s.classReturns;
+      var L = fireLongevityAge(s), n = Math.max(0, L - s.currentAge);
+      var spendsFull = [], spendsSide = [];
+      for (var y = 0; y < n; y++) {
+        spendsFull.push(fireGrossFullAt(s, tax, g, y));
+        spendsSide.push(fireGrossSideAt(s, tax, g, y));
       }
-      return { series: series, reachFull: reachFull, reachSide: reachSide, depleteFull: depleteFull, depleteSide: depleteSide, reqFull: reqFull, reqSide: reqSide, longevityAge: L };
+      // 積立を続けた場合のクラス別残高の推移（到達判定・必要額の配分比率用）
+      var balVec = [fireClassBalances(holdings, startBalance)];
+      for (var a = 0; a < n; a++) balVec.push(fireAccumulateStep(balVec[a], s, classReturns));
+      function suffixOf(spends) {
+        var suf = new Array(spends.length + 1);
+        suf[spends.length] = 0;
+        for (var i = spends.length - 1; i >= 0; i--) suf[i] = suf[i + 1] + spends[i];
+        return suf;
+      }
+      var suffixFull = suffixOf(spendsFull), suffixSide = suffixOf(spendsSide);
+      var reqFull = [], reqSide = [];
+      for (var b = 0; b <= n; b++) {
+        if (b >= n) { reqFull.push(0); reqSide.push(0); continue; }
+        var tot = fireBalanceTotal(balVec[b]);
+        var props = {};
+        ASSET_CLASSES.forEach(function(c){ props[c] = tot > 0 ? (balVec[b][c] || 0) / tot : (c === "株式" ? 1 : 0); });
+        reqFull.push(fireRequiredAtYear(props, s, classReturns, spendsFull, b, suffixFull, b > 0 ? reqFull[b - 1] : null));
+        reqSide.push(fireRequiredAtYear(props, s, classReturns, spendsSide, b, suffixSide, b > 0 ? reqSide[b - 1] : null));
+      }
+      var reachFull = null, reachSide = null;
+      for (var r = 0; r <= n; r++) {
+        var balTotal = fireBalanceTotal(balVec[r]);
+        if (reachSide === null && balTotal >= reqSide[r] - 1) reachSide = s.currentAge + r;
+        if (reachFull === null && balTotal >= reqFull[r] - 1) reachFull = s.currentAge + r;
+      }
+      // 表示用シリーズ：完全FIRE到達までは積立、到達年から取り崩し。
+      var series = [];
+      var drawFull = reachFull !== null
+        ? fireSimulateDrawdown(balVec[reachFull - s.currentAge], s, classReturns, spendsFull, reachFull - s.currentAge)
+        : null;
+      for (var d = 0; d <= n; d++) {
+        var balance;
+        if (drawFull && d >= reachFull - s.currentAge) balance = drawFull.totals[d];
+        else balance = fireBalanceTotal(balVec[d]);
+        series.push({ age: s.currentAge + d, balance: Math.max(0, balance), targetFull: reqFull[d], targetSide: reqSide[d] });
+      }
+      var drawSide = reachSide !== null
+        ? fireSimulateDrawdown(balVec[reachSide - s.currentAge], s, classReturns, spendsSide, reachSide - s.currentAge)
+        : null;
+      return {
+        series: series, reachFull: reachFull, reachSide: reachSide,
+        depleteFull: drawFull ? drawFull.depleteAge : null,
+        depleteSide: drawSide ? drawSide.depleteAge : null,
+        reqFull: reqFull, reqSide: reqSide, longevityAge: L,
+        spendsFull: spendsFull, spendsSide: spendsSide, balVec: balVec
+      };
     }
-    function computeFire(startBalance, s) {
+    var fireResultCache = {};
+    function computeFire(startBalance, rawSettings, holdings) {
+      var s = normalizeFireSettings(rawSettings);
+      var cacheKey = null;
+      try {
+        var classTotals = fireClassBalances(holdings, Math.max(0, Number(startBalance) || 0));
+        cacheKey = JSON.stringify([startBalance, s, classTotals]);
+        if (fireResultCache[cacheKey]) return fireResultCache[cacheKey];
+      } catch (e) { cacheKey = null; }
+      startBalance = Math.max(0, Number(startBalance) || 0);
       var wr = s.withdrawalRatePct / 100;
       var tax = fireTaxParams(s);
       var L = fireLongevityAge(s);
-      var base = fireProject(startBalance, s);
-      // 主基準：想定寿命（初期値100歳）まで枯渇しないために今必要な額
+      var base = fireProject(startBalance, s, holdings);
       var targetFull = base.reqFull[0], targetSide = base.reqSide[0];
-      // 参考：取り崩し率ベースの簡易必要額
-      var targetFullWr = wr > 0 ? fireGrossFullAt(s, tax, s.inflationPct / 100, 0) / wr : 0;
-      var targetSideWr = wr > 0 ? fireGrossSideAt(s, tax, s.inflationPct / 100, 0) / wr : 0;
+      // 参考：取り崩し率ベースの簡易必要額（率が0%なら表示しない）
+      var targetFullWr = wr > 0 ? fireGrossFullAt(s, tax, s.inflationPct / 100, 0) / wr : null;
+      var targetSideWr = wr > 0 ? fireGrossSideAt(s, tax, s.inflationPct / 100, 0) / wr : null;
+      var initialBal = fireClassBalances(holdings, startBalance);
       var crashSeries = null, crashReachAgeFull = null, crashReachDelayYears = null, crashDepletionAgeFull = null;
       if (s.crashEnabled && base.reachFull !== null) {
         var dropYearIndex = base.reachFull - s.currentAge;
-        var r = s.annualReturnPct / 100, g = s.inflationPct / 100;
-        var bal = startBalance, reach = null, deplete = null, pts = [];
+        var bal = fireClassBalances(holdings, startBalance);
+        var reach = null, pts = [], draw = null;
         for (var year = 0; year <= L - s.currentAge; year++) {
           var age = s.currentAge + year;
-          if (year === dropYearIndex) bal *= 1 - s.crashDropPct / 100;
-          var tF = base.series[year] ? base.series[year].targetFull : Infinity;
-          var tS = base.series[year] ? base.series[year].targetSide : Infinity;
-          pts.push({ age: age, balance: Math.max(0, bal), targetFull: tF, targetSide: tS });
-          if (reach === null && bal >= tF && tF > 0) reach = age;
-          if (reach === null) {
-            bal = bal * (1 + r) + s.monthlySaving * 12;
-          } else if (deplete === null) {
-            bal = bal * (1 + r) - fireGrossFullAt(s, tax, g, year);
-            if (bal <= 0 && age < L) deplete = age + 1;
+          if (year === dropYearIndex) {
+            ASSET_CLASSES.forEach(function(c){ bal[c] = (bal[c] || 0) * (1 - s.crashDropPct / 100); });
           }
-          if (age >= L) break;
+          var totalNow = fireBalanceTotal(bal);
+          pts.push({ age: age, balance: Math.max(0, totalNow), targetFull: base.reqFull[year], targetSide: base.reqSide[year] });
+          if (reach === null && totalNow >= base.reqFull[year] - 1) {
+            reach = age;
+            draw = fireSimulateDrawdown(bal, s, s.classReturns, base.spendsFull, year);
+          }
+          if (year >= L - s.currentAge) break;
+          if (reach === null) bal = fireAccumulateStep(bal, s, s.classReturns);
+          else bal = fireDrawdownStep(bal, s.classReturns, base.spendsFull[year]);
         }
         crashSeries = pts;
         crashReachAgeFull = reach;
         crashReachDelayYears = (reach !== null && base.reachFull !== null) ? reach - base.reachFull : null;
-        crashDepletionAgeFull = deplete;
+        crashDepletionAgeFull = draw ? draw.depleteAge : null;
       }
-      return {
+      var result = {
         targetFull: targetFull, targetSide: targetSide,
         targetFullWr: targetFullWr, targetSideWr: targetSideWr,
         longevityAge: L,
         reachAgeFull: base.reachFull, reachAgeSide: base.reachSide,
         yearsFull: base.reachFull !== null ? base.reachFull - s.currentAge : null,
         yearsSide: base.reachSide !== null ? base.reachSide - s.currentAge : null,
-        progressFull: targetFull > 0 ? Math.min(100, startBalance / targetFull * 100) : 0,
-        progressSide: targetSide > 0 ? Math.min(100, startBalance / targetSide * 100) : (targetSide === 0 ? 100 : 0),
+        progressFull: targetFull > 0 ? Math.min(100, startBalance / targetFull * 100) : 100,
+        progressSide: targetSide > 0 ? Math.min(100, startBalance / targetSide * 100) : 100,
         depletionAgeFull: base.depleteFull, depletionAgeSide: base.depleteSide,
         series: base.series, crashSeries: crashSeries,
         crashReachAgeFull: crashReachAgeFull, crashReachDelayYears: crashReachDelayYears,
         crashDepletionAgeFull: crashDepletionAgeFull,
+        weightedReturnPct: fireWeightedReturnPct(initialBal, s.classReturns),
+        classReturns: s.classReturns,
         tax: tax,
         pension: firePensionParams(s)
       };
+      if (cacheKey) {
+        if (Object.keys(fireResultCache).length > 20) fireResultCache = {};
+        fireResultCache[cacheKey] = result;
+      }
+      return result;
     }
     </script>
     <script>
@@ -1044,7 +1242,7 @@
     var state = null;
     function newId() { return "id-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36); }
     function blankState() {
-      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: Object.assign({}, DEFAULT_FIRE) };
+      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: defaultFire() };
     }
     // ---- Tolerant field picking for imports from other editions ----
     // The full-stack (Muse) edition and the old Lovable edition do not
@@ -1103,6 +1301,9 @@
       if (s === "USD" || s.indexOf("DOLLAR") >= 0 || s.indexOf("ドル") >= 0 || s.indexOf("米") >= 0) return "USD";
       if (s === "EUR" || s.indexOf("EURO") >= 0 || s.indexOf("ユーロ") >= 0) return "EUR";
       if (s === "GBP" || s.indexOf("POUND") >= 0 || s.indexOf("ポンド") >= 0) return "GBP";
+      if (s === "CHF" || s.indexOf("FRANC") >= 0 || s.indexOf("スイスフラン") >= 0) return "CHF";
+      if (s === "GOLD" || s.indexOf("ゴールド") >= 0) return "ゴールド";
+      if (s === "CRYPTO" || s.indexOf("暗号") >= 0) return "暗号資産";
       if (s === "AUD") return "AUD";
       if (name) { var c2 = classify(name); if (c2 && c2.currency) return c2.currency; }
       return "JPY";
@@ -1120,6 +1321,13 @@
       if (cls === "暗号資産") return "暗号資産";
       if (cls === "現金") return "現金";
       return "その他";
+    }
+    // 分野内訳のキー（英語表記含む）を日本語の分野名に正規化する。
+    function normalizeSectorKey(k) {
+      if (FIELD_SECTORS.indexOf(k) >= 0 || SECTORS.indexOf(k) >= 0) return k === "分散" ? "その他" : k;
+      var s = String(k == null ? "" : k).toLowerCase().replace(/[\s_\-]/g, "");
+      var map = { technology:"テクノロジー", tech:"テクノロジー", healthcare:"ヘルスケア", health:"ヘルスケア", financial:"金融", finance:"金融", financials:"金融", consumer:"消費財", consumerdiscretionary:"消費財", consumerstaples:"消費財", energy:"エネルギー", materials:"素材", utilities:"公益事業", utility:"公益事業", realestate:"不動産", communication:"通信", communications:"通信", telecom:"通信", industrials:"資本財", industrial:"資本財", bond:"債券", bonds:"債券", commodity:"コモディティ", commodities:"コモディティ", cash:"現金", crypto:"暗号資産", other:"その他", others:"その他" };
+      return map[s] || "その他";
     }
     function sanitizeAsset(a) {
       if (!a || typeof a !== "object") return null;
@@ -1155,7 +1363,10 @@
       if (swObj.found && swObj.value && typeof swObj.value === "object" && !Array.isArray(swObj.value)) {
         Object.keys(swObj.value).forEach(function(k) {
           var w = Number(swObj.value[k]);
-          if (Number.isFinite(w) && w > 0) sw[k] = w;
+          if (Number.isFinite(w) && w > 0) {
+            var key = normalizeSectorKey(k);
+            sw[key] = (sw[key] || 0) + w;
+          }
         });
       }
       var cwObj = pickField(a, ["currencyWeights","currencyExposure","exposureWeights","currencyMix","currencyBreakdown"]);
@@ -1170,7 +1381,7 @@
       }
       var idPick = pickField(a, ["id"]);
       return {
-        id: idPick.found && typeof idPick.value === "string" ? idPick.value : newId(),
+        id: idPick.found && typeof idPick.value === "string" && /^[A-Za-z0-9_-]+$/.test(idPick.value) ? idPick.value : newId(),
         name: name,
         assetClass: assetClass,
         currency: currency,
@@ -1181,16 +1392,61 @@
       };
     }
     function sanitizeFire(f) {
-      var out = Object.assign({}, DEFAULT_FIRE);
+      var out = defaultFire();
       if (f && typeof f === "object") {
-        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","longevityAge","pensionAnnual","pensionStartAge"].forEach(function(k) {
+        ["currentAge","monthlySaving","annualReturnPct","annualSpending","sideIncome","sideIncomeEndAge","withdrawalRatePct","inflationPct","crashDropPct","sideBurdenRatePct","nisaPct","gainSharePct","withdrawalTaxPct","postRetirementBurden","longevityAge","pensionAnnual","pensionStartAge"].forEach(function(k) {
           var v = Number(f[k]); if (Number.isFinite(v)) out[k] = v;
         });
+        if (f.classReturns && typeof f.classReturns === "object") {
+          out.classReturns = {};
+          ASSET_CLASSES.forEach(function(c) {
+            var v = Number(f.classReturns[c]);
+            out.classReturns[c] = Number.isFinite(v) ? v : DEFAULT_CLASS_RETURNS[c];
+          });
+        } else if (Number.isFinite(Number(f.annualReturnPct))) {
+          // 旧データの単一リターンは株式リターンの初期値として引き継ぐ。
+          out.classReturns["株式"] = Number(f.annualReturnPct);
+        }
         out.crashEnabled = !!f.crashEnabled;
         out.taxEnabled = ("taxEnabled" in f) ? !!f.taxEnabled : DEFAULT_FIRE.taxEnabled;
         out.pensionEnabled = ("pensionEnabled" in f) ? !!f.pensionEnabled : DEFAULT_FIRE.pensionEnabled;
       }
-      return out;
+      // 年齢・率などを安全な範囲に丸める（例外や Infinity 表示を防ぐ）。
+      return normalizeFireSettings(out);
+    }
+    // IDの重複・不正な文字を再採番する（編集・削除の誤作用と属性破壊を防ぐ）。
+    function dedupeIds(list) {
+      var seen = {};
+      (list || []).forEach(function(x) {
+        if (!x || typeof x.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(x.id) || seen[x.id]) x.id = newId();
+        seen[x.id] = true;
+      });
+      return list;
+    }
+    // 記録の検証：総資産は0以上の数値、内訳は数値のみ、日時は有効なものだけ。
+    function sanitizeSnapshots(rawList) {
+      var out = [];
+      (rawList || []).forEach(function(x) {
+        if (!x || typeof x !== "object") return;
+        var tot = Number(x.totalJpy);
+        if (!Number.isFinite(tot) || tot < 0) return;
+        var bd = {};
+        if (x.breakdown && typeof x.breakdown === "object") {
+          Object.keys(x.breakdown).forEach(function(k) {
+            var v = Number(x.breakdown[k]);
+            if (Number.isFinite(v) && v >= 0) bd[k] = v;
+          });
+        }
+        var when = typeof x.recordedAt === "string" && Number.isFinite(Date.parse(x.recordedAt))
+          ? x.recordedAt : new Date().toISOString();
+        out.push({ id: typeof x.id === "string" ? x.id : newId(), totalJpy: tot, breakdown: bd, recordedAt: when });
+      });
+      return dedupeIds(out);
+    }
+    function sortedSnapshots() {
+      return (state.snapshots || []).slice().sort(function(a,b){
+        return (Date.parse(a.recordedAt) || 0) - (Date.parse(b.recordedAt) || 0);
+      });
     }
     // Build a state object from any stored/imported shape: the current
     // raw shape, a wrapped {state|data|...} shape, or one whose asset
@@ -1211,19 +1467,13 @@
         else if (c.assets && typeof c.assets === "object") list = Object.keys(c.assets).map(function(k){ return c.assets[k]; });
         if (!list) continue;
         var s = blankState();
-        s.assets = list.map(sanitizeAsset).filter(Boolean);
+        s.assets = dedupeIds(list.map(sanitizeAsset).filter(Boolean));
         var snapsRaw = Array.isArray(c.snapshots) ? c.snapshots : (Array.isArray(c.history) ? c.history : null);
-        if (snapsRaw) {
-          s.snapshots = snapsRaw.filter(function(x){ return x && Number.isFinite(Number(x.totalJpy)); }).map(function(x) {
-            return { id: typeof x.id === "string" ? x.id : newId(), totalJpy: Number(x.totalJpy),
-                     breakdown: (x.breakdown && typeof x.breakdown === "object") ? x.breakdown : {},
-                     recordedAt: typeof x.recordedAt === "string" ? x.recordedAt : new Date().toISOString() };
-          });
-        }
+        if (snapsRaw) s.snapshots = sanitizeSnapshots(snapsRaw);
         if (c.targets && typeof c.targets === "object") {
           Object.keys(c.targets).forEach(function(k) {
             var v = Number(c.targets[k]);
-            if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v)) s.targets[k] = v;
+            if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v)) s.targets[k] = Math.max(0, v);
           });
         }
         s.targetAmounts = sanitizeTargetAmounts(c.targetAmounts);
@@ -1577,6 +1827,7 @@
     // いる現金（生活防衛資金など）で、余剰資金＝現金合計−ロック分。
     // ------------------------------------------------------------------
     var breakdownMode = "class"; // class | currency | sector
+    var snapFeedbackMsg = "";
     function cashLockItems() {
       return Array.isArray(state.cashLock) ? state.cashLock : cashLockFromGuard(state.guard);
     }
@@ -1617,11 +1868,14 @@
             '<label>金額（円）<input class="num" type="text" inputmode="decimal" data-cash-lock-field="amount" data-id="' + esc(it.id) + '" value="' + it.amount + '" aria-label="ロック分の金額"></label>' +
           "</div>" +
           '<div class="guard-checks">' +
-            '<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:13px" data-action="delete-cash-lock" data-id="' + esc(it.id) + '">削除</button>' +
+            (formState && formState.deleteLockId === it.id
+              ? '<button type="button" class="btn-danger" style="padding:4px 10px;font-size:13px" data-action="delete-cash-lock" data-id="' + esc(it.id) + '">削除する</button>' +
+                '<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:13px" data-action="cancel-delete">やめる</button>'
+              : '<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:13px" data-action="ask-delete-cash-lock" data-id="' + esc(it.id) + '">削除</button>') +
           "</div></div>";
       }).join("");
       return '<section class="card"><h2>現金のロック分</h2>' +
-        '<p class="dim" style="font-size:14px;margin:0 0 6px">普通預金など現金のうち、生活防衛資金・暴落用・頭金現金など目的が決まっている分です。余剰資金は現金合計からロック分を引いた額で、概要と資産一覧に表示されます。「300万」のような入力もでき、入力すると自動で保存されます。</p>' +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">普通預金など現金のうち、生活防衛資金・暴落用・頭金現金など目的が決まっている分です。余剰資金は現金合計からロック分を引いた額で、概要と資産一覧に表示されます。「300万」のような入力もでき、入力を確定する（欄から離れる／Enter）と保存されます。</p>' +
         '<p class="num" id="cashLockSummary" style="margin:0 0 4px;font-size:14px">' + cashLockSummaryInner() + "</p>" +
         '<p class="small" id="cashLockFeedback" role="status" style="margin:0;color:var(--green);font-weight:700"></p>' +
         rows +
@@ -1637,14 +1891,14 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく実質的な通貨エクスポージャー（目安）で集計しています。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。ゴールドは為替シミュレーションでは、ヘッジなしはドル円連動、ヘッジありは為替で動かない前提です。内訳は2026年11月末の指数構成に基づく概算で、年金は全世界株式として推定しています。「MMF」だけの登録は円100%として集計するので、外貨建ての場合は商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
+          '<details class="compact-details"><summary>集計の前提</summary><p class="note">購入通貨（建て）ではなく、実質的な通貨エクスポージャー（目安）で集計しています。各資産の円換算評価額を、その資産の通貨エクスポージャー内訳で按分し、総資産に対する割合を表示しています。内訳の初期値は商品名からの推定で、代表的な指数構成に基づく概算です（例：全世界株式は米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%（2026年11月末の指数構成）、全米株式は米ドル100%、VGK等の欧州株はユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国を除く先進国株）は円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ）は米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジありは円100%、年金は全世界株式として推定）。ゴールドは米ドルに入れず別枠で表示しています（為替シミュレーションでは、ヘッジなしのゴールドはドル円レートに連動し、ヘッジありは為替で動きません）。内訳は「資産」タブの編集画面で変更できます。英ポンド・スイスフラン・ゴールド・暗号資産は分けて表示しています。「MMF」だけの登録は円100%として集計するので、外貨建ての場合は商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
             '<div style="flex:1 1 220px">' + sliceListHTML(mix.slices) + "</div></div>" +
             '<details class="compact-details"><summary>集計の前提</summary><p class="note">割合は投資総資産（' + fmtYen(mix.investedTotal) + '＝現金クラスを除いた合計）に対する比率です。' +
-            (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は対象外、国債は「債券」分野に含めています。" : "") +
-            "分野内訳は2026年11月末の指数構成に基づく概算で、消費財は一般消費財と生活必需品の合算です。年金は全世界株式として推定しています。</p></details>"
+            (mix.excludedTotal > 0 ? "現金クラス（" + fmtYen(mix.excludedTotal) + "）は対象外です。" : "") +
+            "分母には年金・暗号資産・コモディティも含み、国債は「債券」分野に含めています。分野内訳は2026年11月末の指数構成に基づく概算で、消費財は一般消費財と生活必需品の合算です。年金は全世界株式として推定しています。</p></details>"
           : '<p class="dim" style="font-size:14px;margin:0">分野に割り当てられる資産がまだありません。</p>';
       } else {
         body = '<div class="donut-flex">' + donutSVG(byClass, 168, fmtYen(total), "総資産") +
@@ -1668,10 +1922,10 @@
       var byClass = aggregate(holdings, "assetClass");
       var byCurrency = currencyDisplaySlices(holdings);
       var mix = aggregateSectorMix(holdings);
-      var snaps = state.snapshots;
+      var snaps = sortedSnapshots();
       var latest = snaps.length > 0 ? snaps[snaps.length - 1] : null;
       var delta = latest ? total - latest.totalJpy : null;
-      var fireRes = state.fire.annualSpending > 0 ? computeFire(total, state.fire) : null;
+      var fireRes = state.fire.annualSpending > 0 ? computeFire(total, state.fire, holdings) : null;
 
       var html = '<div class="stack">';
       // Hero card: total + FIRE progress in one
@@ -1705,7 +1959,7 @@
       html += "</div>";
       html += '<div style="margin-top:20px;border-top:1px solid var(--border);padding-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
         '<button type="button" class="btn-primary" data-action="record-snapshot">今の資産を記録する</button>' +
-        '<span class="small dim" id="snapFeedback" role="status"></span></div>';
+        '<span class="small dim" id="snapFeedback" role="status">' + esc(snapFeedbackMsg) + '</span></div>';
       html += "</section>";
 
       html += breakdownCardHTML(holdings, total, byClass, byCurrency, mix);
@@ -1723,13 +1977,22 @@
       html += "</div>";
       return html;
     }
-    // 目標配分を合計100%へ換算した値（%）で返す。合計が0なら null。
-    function normalizedTargets() {
-      var sum = ASSET_CLASSES.reduce(function(s,c){ return s + (Number(state.targets[c]) || 0); }, 0);
-      if (!(sum > 0)) return null;
-      var out = {};
-      ASSET_CLASSES.forEach(function(c){ out[c] = (Number(state.targets[c]) || 0) / sum * 100; });
-      return { map: out, rawSum: sum };
+    // 目標配分の％は円の目標額を基準にし、「目標額÷現在の総資産」で出す
+    // （合計100%への正規化はしない）。円目標が1つでも設定されていれば
+    // 未設定クラスは対象外。円目標が全くない旧データだけ、％目標を
+    // そのまま使う。
+    function targetPctMap(total) {
+      var yenMap = {}, pctMap = {}, hasYen = false;
+      ASSET_CLASSES.forEach(function(c) {
+        if (state.targetAmounts && Number.isFinite(state.targetAmounts[c])) {
+          hasYen = true; yenMap[c] = state.targetAmounts[c];
+        }
+      });
+      ASSET_CLASSES.forEach(function(c) {
+        if (yenMap.hasOwnProperty(c)) pctMap[c] = total > 0 ? yenMap[c] / total * 100 : 0;
+        else if (!hasYen) pctMap[c] = Math.max(0, Number(state.targets[c]) || 0);
+      });
+      return { map: pctMap, yenMap: yenMap, hasYen: hasYen };
     }
     function classPctMap(byClass) {
       var m = {};
@@ -1755,9 +2018,9 @@
       function pct(name) { return pctOf[name] || 0; }
 
       // --- 目標配分との乖離（±5ポイント以上を「大きい」とする） ---
-      var nt = normalizedTargets();
-      if (nt) {
-        var diffs = ASSET_CLASSES.map(function(c) {
+      var nt = targetPctMap(total);
+      {
+        var diffs = ASSET_CLASSES.filter(function(c){ return nt.map.hasOwnProperty(c); }).map(function(c) {
           return { name: c, target: nt.map[c], current: pct(c), diff: pct(c) - nt.map[c] };
         }).filter(function(d){ return d.target > 0 || d.current > 0; });
         var big = diffs.filter(function(d){ return Math.abs(d.diff) >= 5; })
@@ -1772,20 +2035,21 @@
         }
       }
 
-      // --- 現金比率 ---
+      // --- 現金比率（厚さはロック分を除いた余剰資金で判定する） ---
       var cashPct = pct("現金"), cashVal = valOf["現金"] || 0;
+      var lockT = cashLockTotals();
+      var surplusPct = total > 0 ? lockT.surplus / total * 100 : 0;
       if (cashVal > 0 || cashPct > 0) {
-        if (cashPct >= 25) {
-          warn.push("現金が " + fmtYen(cashVal) + "（全体の " + fmtPct(cashPct) + "）と厚め。生活費の備えとして十分な額を超えている分は、置いておく間の機会損失も意識したい水準。");
+        if (surplusPct >= 25) {
+          warn.push("余剰資金（現金 " + fmtYen(cashVal) + " からロック分 " + fmtYen(lockT.lock) + " を除いた分）が " + fmtYen(lockT.surplus) + "（全体の " + fmtPct(surplusPct) + "）と厚め。目的の決まっていない分については、置いておく間の機会損失も意識したい水準。");
         } else if (cashPct < 5) {
           warn.push("現金は " + fmtYen(cashVal) + "（全体の " + fmtPct(cashPct) + "）と薄め。急な出費や暴落時の買い増しに回せる余力が小さい。");
         } else {
-          good.push("現金は " + fmtYen(cashVal) + "（全体の " + fmtPct(cashPct) + "）あり、手元資金として一定の厚みを保ちながら投資にも回せている。");
+          good.push("現金は " + fmtYen(cashVal) + "（全体の " + fmtPct(cashPct) + "、うち余剰資金 " + fmtYen(lockT.surplus) + "）あり、手元資金として一定の厚みを保ちながら投資にも回せている。");
         }
       } else {
         warn.push("現金クラスの資産が登録されていない（0.0%）。急な出費への備えが別にあるか、一度確認しておきたい。");
       }
-      var lockT = cashLockTotals();
       if (lockT.lock > 0) {
         if (lockT.surplus < 0) {
           warn.push("現金のロック分 " + fmtYen(lockT.lock) + " が現金合計 " + fmtYen(lockT.cash) + " を超えていて、余剰資金は " + fmtYen(lockT.surplus) + "。ロック内訳の金額が今の現金残高と合っているか確認しておきたい。");
@@ -1855,7 +2119,7 @@
         if (fireRes.reachAgeSide !== null && fireRes.progressSide >= 50) {
           good.push("サイドFIREは進捗 " + fmtPct(fireRes.progressSide) + "（必要資産 " + fmtYen(fireRes.targetSide) + " に対して現在 " + fmtYen(total) + "）で、" + fireRes.reachAgeSide + "歳到達の見込み。折り返しを過ぎている。");
         } else if (fireRes.reachAgeFull !== null) {
-          good.push("今の積立（月 " + fmtYen(f.monthlySaving) + "・想定リターン " + fmtPct(f.annualReturnPct) + "）を続けると、完全FIREは " + fireRes.reachAgeFull + "歳・サイドFIREは " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳" : "到達見込みなし") + " の見込み（進捗：完全 " + fmtPct(fireRes.progressFull) + "／サイド " + fmtPct(fireRes.progressSide) + "）。");
+          good.push("今の積立（月 " + fmtYen(f.monthlySaving) + "・現在の配分での加重平均リターン年 " + fmtPct(fireRes.weightedReturnPct) + "）を続けると、完全FIREは " + fireRes.reachAgeFull + "歳・サイドFIREは " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳" : "到達見込みなし") + " の見込み（進捗：完全 " + fmtPct(fireRes.progressFull) + "／サイド " + fmtPct(fireRes.progressSide) + "）。");
         }
         if (fireRes.reachAgeFull === null) {
           warn.push("完全FIREは " + fireRes.longevityAge + "歳までに到達しない見込み（必要資産 " + fmtYen(fireRes.targetFull) + " に対して現在 " + fmtYen(total) + "・進捗 " + fmtPct(fireRes.progressFull) + "）。年間支出 " + fmtYen(f.annualSpending) + " の見直し、積立額、パート収入（サイドFIRE）の活用が効くポイント。");
@@ -1878,7 +2142,7 @@
       var adv = buildAdvice(byClass, byCurrency, mix, fireRes, total);
       return '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--green)"></span>良い点</p>' + adviceListHTML(adv.good, "good") + "</div>" +
         '<div class="advice-group"><p class="advice-heading"><span class="advice-dot" style="background:var(--amber)"></span>気になる点</p>' + adviceListHTML(adv.warn, "warn") + "</div>" +
-        '<p class="note divider-note">これはAIではなく、登録データに決まった基準（目標配分との差±5ポイント、現金比率、単一通貨80%以上、単一分野40%以上など）を当てたルールベースの目安です。分野・実質通貨の内訳は商品名などからの推定値ベースのため、実際の構成とはずれることがあります。投資判断そのものではなく、見直しのきっかけとしてご覧ください。</p>';
+        '<p class="note divider-note">これはAIではなく、登録データに決まった基準（目標配分との差±5ポイント、余剰資金の比率、米ドル60%以上で注意・80%以上で強い警告、単一分野40%以上など）を当てたルールベースの目安です。分野・実質通貨の内訳は商品名などからの推定値ベースのため、実際の構成とはずれることがあります。投資判断そのものではなく、見直しのきっかけとしてご覧ください。</p>';
     }
 
     // ----------------------------------------------------------------
@@ -1895,7 +2159,7 @@
       var byCurrency = currencyDisplaySlices(holdings);
       var mix = aggregateSectorMix(holdings);
       var f = state.fire;
-      var fireRes = f.annualSpending > 0 ? computeFire(total, f) : null;
+      var fireRes = f.annualSpending > 0 ? computeFire(total, f, holdings) : null;
       var today = new Date().toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric" });
       var L = [];
       L.push("【資産の相談】資産ダッシュボードの要約（" + today + "時点）");
@@ -1932,30 +2196,39 @@
           L.push("・その他 " + (mix.slices.length - 6) + "分野 合計（" + fmtPct(restPct) + "）");
         }
       }
-      var nt = normalizedTargets();
-      if (nt) {
+      var nt = targetPctMap(total);
+      {
         var pctOf = classPctMap(byClass);
-        var diffs = ASSET_CLASSES.map(function(c) {
+        var valOf2 = classValMap(byClass);
+        var diffs = ASSET_CLASSES.filter(function(c){ return nt.map.hasOwnProperty(c); }).map(function(c) {
           var cur = pctOf[c] || 0;
           return { name: c, target: nt.map[c], current: cur, diff: cur - nt.map[c] };
         }).filter(function(d){ return d.target > 0 || d.current > 0; })
           .sort(function(a,b){ return Math.abs(b.diff) - Math.abs(a.diff); });
-        var mainDiffs = diffs.filter(function(d){ return Math.abs(d.diff) >= 1; }).slice(0, 5);
         L.push("");
-        L.push("■ 目標配分との差（目標は合計100.0%に換算）");
-        if (mainDiffs.length > 0) {
-          mainDiffs.forEach(function(d){ L.push("・" + d.name + "：目標 " + fmtPct(d.target) + "／現在 " + fmtPct(d.current) + "／差 " + signedPoint(d.diff)); });
+        L.push(nt.hasYen ? "■ 目標額（円）と現在との差（目標％は目標額÷現在の総資産）" : "■ 目標配分との差");
+        if (nt.hasYen) {
+          ASSET_CLASSES.filter(function(c){ return nt.yenMap.hasOwnProperty(c); }).forEach(function(c) {
+            L.push("・" + c + "：目標額 " + yenText(nt.yenMap[c]) + "（達成時 総資産の " + fmtPct(nt.map[c]) + "）／現在 " + yenText(valOf2[c] || 0) + "（" + fmtPct(pctOf[c] || 0) + "）／差 " + signedPoint((pctOf[c] || 0) - nt.map[c]));
+          });
         } else {
-          L.push("・目標と現在はほぼ一致しています（差はいずれも1ポイント未満）。");
+          var mainDiffs = diffs.filter(function(d){ return Math.abs(d.diff) >= 1; }).slice(0, 5);
+          if (mainDiffs.length > 0) {
+            mainDiffs.forEach(function(d){ L.push("・" + d.name + "：目標 " + fmtPct(d.target) + "／現在 " + fmtPct(d.current) + "／差 " + signedPoint(d.diff)); });
+          } else {
+            L.push("・目標と現在はほぼ一致しています（差はいずれも1ポイント未満）。");
+          }
         }
       }
       L.push("");
       L.push("■ FIREの条件と結果");
       L.push("・現在の年齢：" + f.currentAge + "歳／想定寿命：" + fireLongevityAge(f) + "歳まで資産が持つ前提");
-      L.push("・毎月の積立：" + yenText(f.monthlySaving) + "／想定リターン：年 " + fmtPct(f.annualReturnPct) + "／インフレ率：年 " + fmtPct(f.inflationPct));
+      var crAi = fireClassReturns(f);
+      L.push("・毎月の積立：" + yenText(f.monthlySaving) + "（株式に加算）／インフレ率：年 " + fmtPct(f.inflationPct));
+      L.push("・クラス別想定リターン：" + ASSET_CLASSES.map(function(c){ return c + " 年" + fmtPct(crAi[c]); }).join("・") + (fireRes ? "（現在の配分での加重平均 年" + fmtPct(fireRes.weightedReturnPct) + "）" : ""));
       if (f.annualSpending > 0) {
         L.push("・年間支出：" + yenText(f.annualSpending) + "／取り崩し率（参考）：" + fmtPct(f.withdrawalRatePct));
-        if (f.sideIncome > 0) L.push("・サイドFIRE後のパート収入（額面・年額）：" + yenText(f.sideIncome));
+        if (f.sideIncome > 0) L.push("・サイドFIRE後のパート収入（額面・年額）：" + yenText(f.sideIncome) + "（" + (f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge) + "歳以降はなしの前提）");
         if (fireRes) {
           L.push("・完全FIRE：必要資産 " + yenText(fireRes.targetFull) + "／進捗 " + fmtPct(fireRes.progressFull) + "／到達見込み " + (fireRes.reachAgeFull !== null ? fireRes.reachAgeFull + "歳（あと" + fireRes.yearsFull + "年）" : fireRes.longevityAge + "歳までに到達しない見込み"));
           L.push("・サイドFIRE：必要資産 " + yenText(fireRes.targetSide) + "／進捗 " + fmtPct(fireRes.progressSide) + "／到達見込み " + (fireRes.reachAgeSide !== null ? fireRes.reachAgeSide + "歳（あと" + fireRes.yearsSide + "年）" : fireRes.longevityAge + "歳までに到達しない見込み"));
@@ -1975,7 +2248,7 @@
       } else {
         L.push("・公的年金：考慮しない設定（年金なしの保守的な前提）。");
       }
-      var snaps = state.snapshots;
+      var snaps = sortedSnapshots();
       if (snaps.length > 0) {
         var latest = snaps[snaps.length - 1];
         var d = new Date(latest.recordedAt).toLocaleDateString("ja-JP");
@@ -2046,10 +2319,10 @@
         id: asset ? asset.id : null,
         cls: cls,
         manualClass: false, manualCurrency: false, manualSector: false,
-        mixTouched: false,
+        mixTouched: false, mixFromEstimate: false,
         mix: asset ? effectiveMix(asset) : roundMixTo100(estimateSectorMix("", cls)),
         storedWeights: asset ? Object.assign({}, asset.sectorWeights || {}) : {},
-        curTouched: false,
+        curTouched: false, curFromEstimate: false,
         curMix: asset ? effectiveCurrencyExposure(asset) : estimateCurrencyExposure("", cls),
         storedCurWeights: asset ? Object.assign({}, asset.currencyWeights || {}) : {},
         error: ""
@@ -2089,8 +2362,13 @@
           '<button type="button" class="mix-remove" data-curmix-remove="' + esc(cur) + '">外す</button></div>';
       }).join("");
       var addable = EXPOSURE_CURRENCIES.filter(function(s){ return !(fs.curMix[s] > 0); });
+      var curSum = EXPOSURE_CURRENCIES.reduce(function(a,k){ return a + (Number(fs.curMix[k]) || 0); }, 0);
+      var curSumR = Math.round(curSum * 10) / 10;
+      var curOff = Math.abs(curSumR - 100) > 0.05;
       return '<div id="curMixRows">' + rows + "</div>" +
-        '<p class="note" style="margin:8px 0">商品名からの推定値（実質的な通貨エクスポージャーの目安）です。合計が100.0%にならなくても、保存時に比率へ換算します。直接書き換えると、その内訳が優先され、概要の通貨別割合と為替シミュレーションに使われます。</p>' +
+        '<p class="note" style="margin:8px 0" id="curMixSumLine">内訳の合計：<b class="num">' + curSumR.toFixed(1) + '%</b>' +
+          (curOff ? ' <span style="color:var(--danger);font-weight:700">（100.0%になっていません。保存時に比率へ換算されますが、そのままだと意図とずれることがあります）</span>' : ' <span style="color:var(--green);font-weight:700">（100.0%です）</span>') + "</p>" +
+        '<p class="note" style="margin:8px 0">商品名からの推定値（実質的な通貨エクスポージャーの目安）です。直接書き換えると、その内訳が優先され、概要の通貨別割合と為替シミュレーションに使われます。</p>' +
         (addable.length ? '<p class="small dim" style="margin:0 0 6px">通貨を追加：</p><div class="chips">' +
           addable.map(function(s){ return '<button type="button" class="chip" data-curmix-add="' + esc(s) + '">' + esc(CUR_LABELS[s]) + "</button>"; }).join("") + "</div>" : "");
     }
@@ -2104,7 +2382,7 @@
           '<span class="hint">入力すると資産クラス・通貨・分野を自動判定します（チップで手動選択した項目は上書きされません）。</span></label>' +
         '<label class="field"><span class="flabel">金額（円）</span>' +
           '<input class="input num" id="fValue" type="text" inputmode="decimal" autocomplete="off" placeholder="例：300万、1500000" value="' + (asset ? esc(String(asset.valueJpy)) : "") + '">' +
-          '<span class="hint">「300万」のような表記でも入力できます。</span></label>' +
+          '<span class="hint">「300万」「1億2000万」のような表記でも入力できます。</span></label>' +
         '<div class="field"><span class="flabel">資産クラス</span>' + chipsHTML("assetClass", ASSET_CLASSES, fs.cls.assetClass) + "</div>" +
         '<div class="field"><span class="flabel">通貨（代表）</span>' + chipsHTML("currency", CURRENCIES, fs.cls.currency) + '<span class="hint">代表通貨の目安です。概要タブの「通貨別の割合」と為替シミュレーションは、下の「通貨エクスポージャーの内訳（実質）」で集計します。</span></div>' +
         '<div class="field"><span class="flabel">分野（代表）</span>' + chipsHTML("sector", SECTORS, fs.cls.sector) + "</div>" +
@@ -2114,7 +2392,7 @@
         '<div class="field"><span class="flabel">通貨エクスポージャーの内訳（%・実質）</span>' +
           '<div id="curMixEditor">' + curMixEditorInnerHTML() + "</div>" +
         "</div>" +
-        (fs.error ? '<p class="msg-err" style="margin:0 0 12px">' + esc(fs.error) + "</p>" : "") +
+        '<p class="msg-err' + (fs.error ? "" : " hidden") + '" id="formError" role="alert" style="margin:0 0 12px">' + esc(fs.error || "") + "</p>" +
         '<div class="btn-row" style="margin-top:4px">' +
           '<button type="button" class="btn-primary" data-action="save-asset">' + (fs.mode === "edit" ? "更新する" : "追加する") + "</button>" +
           '<button type="button" class="btn-ghost" data-action="cancel-form">キャンセル</button>' +
@@ -2170,16 +2448,16 @@
               "<span class=\"tag\">分野 <b>" + esc(h.sector) + "</b></span>" +
               (topMix ? '<span class="tag">内訳 ' + esc(topMix) + "</span>" : "") +
             "</div>" +
-            (h.assetClass === "現金" ? '<p class="num" style="margin:6px 0 0;font-size:13px;color:var(--dim)">' + cashLockLineText() + "</p>" : "") +
             '<div class="asset-actions">' +
-              '<button type="button" class="btn-ghost" data-action="edit-asset" data-id="' + h.id + '">編集</button>' +
+              '<button type="button" class="btn-ghost" data-action="edit-asset" data-id="' + esc(h.id) + '">編集</button>' +
               (confirmDel
-                ? '<button type="button" class="btn-danger" data-action="delete-asset" data-id="' + h.id + '">削除する</button>' +
+                ? '<button type="button" class="btn-danger" data-action="delete-asset" data-id="' + esc(h.id) + '">削除する</button>' +
                   '<button type="button" class="btn-ghost" data-action="cancel-delete">やめる</button>'
-                : '<button type="button" class="btn-ghost" data-action="ask-delete" data-id="' + h.id + '">削除</button>') +
+                : '<button type="button" class="btn-ghost" data-action="ask-delete" data-id="' + esc(h.id) + '">削除</button>') +
             "</div></li>";
         }).join("") + "</ul>" +
         '<p class="num" style="margin:14px 0 0;font-size:14px">合計 <b style="font-size:17px">' + fmtYenFull(totalOf(holdings)) + "</b>（" + holdings.length + "件）</p>" +
+        cashLockLineHTML() +
         '<p class="note" style="margin:8px 0 0">各資産の「内訳」は、分野の上位3つと、それ以外をまとめた「ほか」を合わせた表示です（合計100.0%）。全分野の内訳は「編集」で確認できます。</p>';
       }
       html += "</section>";
@@ -2201,16 +2479,21 @@
       var curMap = {}; byClass.forEach(function(x){ curMap[x.name] = x; });
       var rows = ASSET_CLASSES.map(function(c, i) {
         var cur = curMap[c] || { value: 0, pct: 0 };
+        var isSet = state.targetAmounts && Number.isFinite(state.targetAmounts[c]);
+        var autoYen = targetAmountFor(c, total);
         return '<div class="target-row">' +
           '<span class="target-label"><span class="dot" style="background:' + colorFor(c, i) + '"></span>' + esc(c) + "</span>" +
           '<span class="target-current num">現在 <b>' + fmtYen(cur.value) + "</b>（" + fmtPct(cur.pct) + "）</span>" +
           '<span class="target-input-wrap"><input class="target-input num" type="text" inputmode="decimal" data-target-yen="' + esc(c) +
-            '" value="' + targetAmountFor(c, total) + '" aria-label="目標額 ' + esc(c) + '"><span class="target-unit">円</span></span>' +
-          '<span class="target-achieved num" data-target-achieved="' + esc(c) + '">' + achievedPctText(targetAmountFor(c, total)) + "</span>" +
+            '" value="' + (isSet ? state.targetAmounts[c] : "") + '" placeholder="' + autoYen + '" aria-label="目標額 ' + esc(c) + '"><span class="target-unit">円</span></span>' +
+          '<span class="target-achieved num" data-target-achieved="' + esc(c) + '">' +
+            (isSet ? achievedPctText(state.targetAmounts[c])
+                   : "自動計算中・推定 " + fmtYen(autoYen) + (achievedPctText(autoYen) ? "（" + achievedPctText(autoYen) + "）" : "")) +
+          "</span>" +
         "</div>";
       }).join("");
       return '<section class="card"><h2>目標額（円）とリバランス提案</h2>' +
-        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は％ではなく円額で入れられます（「2000万」も可）。目標額の右に、その目標額を達成したとき総資産の何%になるかを表示します。</p>' + rows +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は％ではなく円額で入れられます（「2000万」も可）。目標額の右に、その目標額を達成したとき総資産の何%になるかを表示します。空欄のクラスは未設定で、推定値で自動計算中です（入力を確定すると保存され、空欄に戻すと未設定になります）。</p>' + rows +
         '<p class="num" style="margin:12px 0 0;font-size:14px" id="targetSum">' + targetSumInner() + "</p>" +
         '<div id="rebalanceBox">' + rebalanceHTML() + "</div></section>";
     }
@@ -2250,19 +2533,36 @@
       // Update only the editor blocks — never the whole view — so the
       // caret in the name field and scroll position stay exactly put.
       if (!formState.mixTouched) {
+        formState.mixFromEstimate = true;
         formState.mix = roundMixTo100(estimateSectorMix(name, formState.cls));
         var box = document.getElementById("mixEditor");
         if (box) { box.innerHTML = mixEditorInnerHTML(); bindMix(); }
       }
       if (!formState.curTouched) {
+        formState.curFromEstimate = true;
         formState.curMix = estimateCurrencyExposure(name, formState.cls);
         var cbox = document.getElementById("curMixEditor");
         if (cbox) { cbox.innerHTML = curMixEditorInnerHTML(); bindCurMix(); }
       }
     }
+    function updateCurMixSumUI() {
+      var sum = 0;
+      document.querySelectorAll("[data-curmix]").forEach(function(inp) {
+        var w = parseDecimal(inp.value);
+        if (w !== null && w > 0) sum += w;
+      });
+      var sumR = Math.round(sum * 10) / 10;
+      var line = document.getElementById("curMixSumLine");
+      if (line) {
+        var off = Math.abs(sumR - 100) > 0.05;
+        line.innerHTML = "内訳の合計：<b class=\"num\">" + sumR.toFixed(1) + "%</b>" +
+          (off ? ' <span style="color:var(--danger);font-weight:700">（100.0%になっていません。保存時に比率へ換算されますが、そのままだと意図とずれることがあります）</span>'
+               : ' <span style="color:var(--green);font-weight:700">（100.0%です）</span>');
+      }
+    }
     function bindCurMix() {
       document.querySelectorAll("[data-curmix]").forEach(function(inp) {
-        inp.addEventListener("input", function() { if (formState) formState.curTouched = true; });
+        inp.addEventListener("input", function() { if (formState) formState.curTouched = true; updateCurMixSumUI(); });
       });
       document.querySelectorAll("[data-curmix-add]").forEach(function(btn) {
         btn.addEventListener("click", function() {
@@ -2357,21 +2657,27 @@
       var valEl = document.getElementById("fValue");
       var name = (nameEl.value || "").trim();
       var value = parseAmount(valEl.value);
-      if (!name) { formState.error = "商品名を入力してください。"; render(); return; }
-      if (value === null) { formState.error = "金額を読み取れませんでした。数字、または「300万」の形式で入力してください。"; render(); return; }
+      function showFormError(msg) {
+        formState.error = msg;
+        var el = document.getElementById("formError");
+        if (el) { el.textContent = msg; el.classList.remove("hidden"); el.scrollIntoView({ block: "nearest" }); }
+      }
+      if (!name) { showFormError("商品名を入力してください。"); return; }
+      if (value === null) { showFormError("金額を読み取れませんでした。数字、または「300万」「1億2000万」の形式で入力してください。"); return; }
       // Read mix inputs (raw strings kept in DOM until now)
       var mix = {};
       document.querySelectorAll("[data-mix]").forEach(function(inp) {
         var w = parseDecimal(inp.value);
         if (w !== null && w > 0) mix[inp.getAttribute("data-mix")] = w;
       });
-      var weights = formState.mixTouched ? mix : formState.storedWeights;
+      // 商品名・クラス変更で推定を更新した場合は、画面に出た推定を保存する。
+      var weights = (formState.mixTouched || formState.mixFromEstimate) ? mix : formState.storedWeights;
       var curMix = {};
       document.querySelectorAll("[data-curmix]").forEach(function(inp) {
         var w = parseDecimal(inp.value);
         if (w !== null && w > 0) curMix[inp.getAttribute("data-curmix")] = w;
       });
-      var curWeights = formState.curTouched ? curMix : formState.storedCurWeights;
+      var curWeights = (formState.curTouched || formState.curFromEstimate) ? curMix : formState.storedCurWeights;
       var data = {
         name: name, assetClass: formState.cls.assetClass, currency: formState.cls.currency,
         sector: formState.cls.sector, sectorWeights: weights, currencyWeights: curWeights, valueJpy: value
@@ -2459,7 +2765,7 @@
       }
       if (simState.mode === "uniform") {
         var p = simState.uniformPct;
-        return { label: "一律 −" + p + "%（現金は除く）", result: applyDrops(holdings, function(h){ return h.assetClass === "現金" ? 0 : p; }) };
+        return { label: "一律 −" + p + "%（現金・国債は除く）", result: applyDrops(holdings, function(h){ return (h.assetClass === "現金" || h.assetClass === "国債") ? 0 : p; }) };
       }
       if (simState.mode === "custom") {
         var cust = simState.custom || {};
@@ -2496,16 +2802,18 @@
         var sc2 = CRASH_SCENARIOS.find(function(s){ return s.id === simState.scenarioId; });
         if (sc2) html += '<p class="note" style="margin:10px 0 0">' + esc(sc2.note) + "（下落率はクラス別の目安で、実際の値動きとは異なります）</p>";
       } else if (simState.mode === "uniform") {
-        html += sliderRowHTML("一律の下落率（現金は除く）", "uniform", simState.uniformPct, 0, 80);
+        html += sliderRowHTML("一律の下落率（現金・国債は除く）", "uniform", simState.uniformPct, 0, 100);
       } else if (simState.mode === "custom") {
-        if (!simState.custom) {
+        if (!simState.custom || simState.customScenarioId !== simState.scenarioId) {
+          // カスタムの初期値は選択中シナリオの下落率に連動させる。
           simState.custom = {};
-          var base = CRASH_SCENARIOS[2].drops;
-          ASSET_CLASSES.forEach(function(c){ simState.custom[c] = base[c] || 0; });
+          var scBase = CRASH_SCENARIOS.find(function(x){ return x.id === simState.scenarioId; }) || CRASH_SCENARIOS[0];
+          ASSET_CLASSES.forEach(function(c){ simState.custom[c] = scBase.drops[c] || 0; });
+          simState.customScenarioId = simState.scenarioId;
         }
         var present = aggregate(holdings, "assetClass").map(function(s){ return s.name; });
         html += present.map(function(c) {
-          return sliderRowHTML(c + "の下落率", "custom:" + c, Number(simState.custom[c]) || 0, 0, 95);
+          return sliderRowHTML(c + "の下落率", "custom:" + c, Number(simState.custom[c]) || 0, 0, 100);
         }).join("");
       } else if (simState.mode === "fx") {
         var quickRates = [100, 120, 140, 160, 180, 200];
@@ -2544,7 +2852,7 @@
           (down ? "−" : "+") + fmtYen(Math.abs(res.loss)) + "（" + (down ? "−" : "+") + Math.abs(res.lossPct).toFixed(1) + "%）</p>";
       var isFx = simState.mode === "fx";
       var rows = isFx ? fxByCurrency(state.assets) : res.byClass;
-      var rowMax = Math.max.apply(null, rows.map(function(c){ return c.before; }).concat([1]));
+      var rowMax = Math.max.apply(null, rows.map(function(c){ return Math.max(c.before, c.after); }).concat([1]));
       html += (isFx ? '<p class="small" style="font-weight:700;color:var(--dim);margin:16px 0 0">通貨別の影響</p>' : "") +
         '<div style="margin-top:' + (isFx ? "6" : "14") + 'px">' + rows.map(function(c, i) {
         var wB = c.before / rowMax * 100, wA = c.after / rowMax * 100;
@@ -2577,17 +2885,30 @@
         '<input class="input num" type="text" inputmode="decimal" data-fire="' + key + '" data-kind="' + kind + '" value="' + esc(value) + '" autocomplete="off">' +
         (hint ? '<span class="hint">' + esc(hint) + "</span>" : "") + "</label>";
     }
+    function fireWeightedReturnText() {
+      var bal = fireClassBalances(state.assets, totalOf(state.assets));
+      var cr = fireClassReturns(state.fire);
+      return "現在の配分での加重平均リターン：年 " + fmtPct(fireWeightedReturnPct(bal, cr)) +
+        "（クラス別残高で計算。現金・国債は低いリターンのため、株式だけの前提より到達は遅めに出ます）";
+    }
     function fireHTML() {
       var f = state.fire;
       var yen = function(v){ return v ? String(v) : ""; };
       var html = '<div class="stack"><section class="card"><h2>FIREシミュレーションの条件</h2>' +
-        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。リターンは毎年一定という単純計算です。必要資産・到達年齢・進捗は「資産が想定寿命（初期値100歳）まで枯渇しない」ことを基準に計算しています（100歳まで持つ前提）。税金・社会保険料は下の「税金・社会保険料」設定で考慮できます（初期状態は考慮する）。公的年金は下の「公的年金」設定で収入として考慮できます（初期状態は考慮する）。数字は将来の保証ではありません。</p>" +
+        '<p class="note" style="margin:0 0 16px">現在の資産は登録データ（' + fmtYen(totalOf(state.assets)) + "）を自動で使います。リターンは資産クラス別に毎年一定という単純計算です（現金・国債など増えにくい資産には低いリターンをかけます。積立は株式に加算し、取り崩しはクラス残高比で按分します）。必要資産・到達年齢・進捗は「資産が想定寿命（初期値100歳）まで枯渇しない」ことを基準に計算しています（100歳まで持つ前提）。税金・社会保険料は下の「税金・社会保険料」設定で考慮できます（初期状態は考慮する）。公的年金は下の「公的年金」設定で収入として考慮できます（初期状態は考慮する）。数字は将来の保証ではありません。</p>" +
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値は100歳です。この年齢まで資産が持つことを、必要資産・到達年齢・進捗の基準にします。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」のような表記でも入力できます。") +
-        fireFieldHTML("想定リターン（年 %）", "annualReturnPct", String(f.annualReturnPct), "pct", "小数も入力できます（例：4.5）。") +
+        '<div class="field"><span class="flabel">クラス別想定リターン（年 %）</span>' +
+          '<span class="hint" id="fireWeightedReturn">' + fireWeightedReturnText() + '</span>' +
+          ASSET_CLASSES.map(function(c) {
+            return '<label style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="min-width:92px;font-size:14px">' + esc(c) + '</span>' +
+              '<input class="input num" type="text" inputmode="decimal" data-fire-return="' + esc(c) + '" value="' + esc(String(fireClassReturns(f)[c])) + '" autocomplete="off" aria-label="' + esc(c) + 'の想定リターン" style="max-width:140px"><span class="target-unit">%</span></label>';
+          }).join("") +
+          '<span class="hint">初期値：株式5.0%・年金5.0%・債券2.0%・国債1.5%・現金0.5%・コモディティ2.0%・暗号資産0.0%・不動産3.0%・その他3.0%。−20〜30%で入力できます。</span></div>' +
         fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後に想定する1年の生活費（税・社保の負担分を除く）。ここを入れると計算が始まります。") +
         fireFieldHTML("サイドFIRE後のパート収入（年額・額面、円）", "sideIncome", yen(f.sideIncome), "yen", "額面で入力してください。税金・社会保険料を考慮する場合は、下の設定の実効負担率で手取りに換算して計算します。") +
+        fireFieldHTML("パート収入の終了年齢（歳）", "sideIncomeEndAge", String(f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge), "int", "初期値は60歳です。この年齢以降はパート収入なしで計算します。") +
         fireFieldHTML("取り崩し率（%・参考）", "withdrawalRatePct", String(f.withdrawalRatePct), "pct", "参考値です。取り崩し率ベースの簡易必要額（年間取り崩し額 ÷ この率）も結果に併記しますが、判定の主基準は「想定寿命まで持つ必要額」です。4%が目安とされます。") +
         fireFieldHTML("インフレ率（年 %）", "inflationPct", String(f.inflationPct), "pct") +
         '<label class="switch-row"><input type="checkbox" data-fire-crash ' + (f.crashEnabled ? "checked" : "") + "> 到達年に暴落が起きたケースも試算する</label>" +
@@ -2604,7 +2925,7 @@
           fireFieldHTML("取り崩し額のうち利益部分の割合（%）", "gainSharePct", String(f.gainSharePct == null ? 50 : f.gainSharePct), "pct", "非NISA分の取り崩し額のうち、利益（課税対象）の割合です。残りは元本で、課税されません。") +
           fireFieldHTML("税率（%）", "withdrawalTaxPct", String(f.withdrawalTaxPct == null ? 20.315 : f.withdrawalTaxPct), "pct", "利益部分にかかる税率です（譲渡益税率の目安20.315%）。") +
           '<p class="note" style="margin:0 0 14px">NISA分は非課税。非NISA分は利益部分にのみ20.315%がかかる前提で計算します。取り崩し税額 ＝ 取り崩し額 × 非NISA割合 × 利益部分の割合 × 税率。初期値（NISA 50%・利益部分50%・税率20.315%）では実効の目減りは約5.1%で、必要な生活費をまかなうために取り崩し額と必要資産をその分だけ割り増しします。</p>' +
-          fireFieldHTML("退職後の公的負担（年額・円）", "postRetirementBurden", String(f.postRetirementBurden == null ? 400000 : f.postRetirementBurden), "yen", "国民健康保険料・国民年金保険料・住民税などをまとめた年間負担額です。取り崩し期の年間支出に上乗せします（インフレ率で毎年調整）。「40万」のような表記でも入力できます。") +
+          fireFieldHTML("退職後の公的負担（年額・円）", "postRetirementBurden", String(f.postRetirementBurden == null ? 400000 : f.postRetirementBurden), "yen", "国民健康保険料・国民年金保険料・住民税などをまとめた年間負担額です。取り崩し期の年間支出に上乗せします（インフレ率で毎年調整）。60歳以降は国民年金保険料相当として年200,000円分を差し引いて計算します。「40万」のような表記でも入力できます。") +
         "</div>";
       } else {
         html += '<p class="note" style="margin:8px 0 0">現在は考慮していません。下の結果はすべて税・社会保険料を引く前の金額です。オンにすると、パート収入の手取り換算、取り崩し時の譲渡益課税、退職後の国民健康保険料・国民年金保険料・住民税などの負担を反映します。</p>';
@@ -2633,7 +2954,9 @@
       var L = longevityAge || 100;
       return '<section class="card"><p class="fire-stat-label" style="color:' + color + '">' + esc(title) + "</p>" +
         '<p style="margin:8px 0 0"><span class="fire-stat-label">必要資産額（' + L + '歳まで持つ前提）</span><br><span class="fire-big num">' + fmtYen(target) + "</span></p>" +
-        '<p class="num" style="margin:4px 0 0;font-size:13px;color:var(--dim)">参考：取り崩し率ベースの簡易必要額は ' + fmtYen(targetWr) + "。" + (target > targetWr ? "長く持たせる分、主基準のほうが " + fmtYen(target - targetWr) + " 多く必要です" : target < targetWr ? "この条件では簡易必要額のほうが " + fmtYen(targetWr - target) + " 多くなります" : "簡易必要額と一致しています") + "</p>" +
+        (targetWr === null || targetWr === undefined
+          ? '<p class="num" style="margin:4px 0 0;font-size:13px;color:var(--dim)">参考：取り崩し率が0%のため、取り崩し率ベースの簡易必要額は表示しません。</p>'
+          : '<p class="num" style="margin:4px 0 0;font-size:13px;color:var(--dim)">参考：取り崩し率ベースの簡易必要額は ' + fmtYen(targetWr) + "。" + (target > targetWr ? "長く持たせる分、主基準のほうが " + fmtYen(target - targetWr) + " 多く必要です" : target < targetWr ? "この条件では簡易必要額のほうが " + fmtYen(targetWr - target) + " 多くなります" : "簡易必要額と一致しています") + "</p>") +
         '<div class="progress-track" style="margin-top:12px"><div class="progress-fill" style="background:' + color + ";width:" + progress.toFixed(1) + '%"></div></div>' +
         '<p class="num" style="margin:6px 0 0;font-size:13px;color:var(--dim)">進捗 ' + fmtPct(progress) + "（" + L + "歳まで持つ必要額に対して）</p>" +
         '<p style="margin:14px 0 0"><span class="fire-stat-label">到達見込み（到達後は' + L + '歳まで持つ計算）</span><br><span class="fire-mid num">' +
@@ -2655,7 +2978,7 @@
           '<p class="dim" style="font-size:14px;margin:0;line-height:1.8">必要資産額は「年間支出 ÷ 取り崩し率」で決まります。上の条件欄に年間の生活費を入れると、完全FIRE・サイドFIREの到達年齢と進捗が表示されます。</p></section>';
         return;
       }
-      var res = computeFire(total, f);
+      var res = computeFire(total, f, state.assets);
       var html = '<div class="fire-grid">' +
         fireCardHTML("サイドFIRE（パート収入あり）", "var(--green)", res.targetSide, res.targetSideWr, res.progressSide, res.reachAgeSide, res.yearsSide, res.depletionAgeSide, res.longevityAge) +
         fireCardHTML("完全FIRE", "var(--accent)", res.targetFull, res.targetFullWr, res.progressFull, res.reachAgeFull, res.yearsFull, res.depletionAgeFull, res.longevityAge) +
@@ -2663,7 +2986,7 @@
       // --- 税・社保の影響（考慮前との比較） ---
       if (f.taxEnabled && res.tax) {
         var noTax = Object.assign({}, f, { taxEnabled: false });
-        var res0 = computeFire(total, noTax);
+        var res0 = computeFire(total, noTax, state.assets);
         var tax = res.tax;
         function ageText(a) { return a !== null ? a + "歳" : "到達しません"; }
         function ageDiffText(a0, a1) {
@@ -2694,7 +3017,7 @@
       // --- 年金の影響（考慮しない場合との比較） ---
       if (f.pensionEnabled && res.pension && res.pension.adjustedAnnual > 0) {
         var noPen = Object.assign({}, f, { pensionEnabled: false });
-        var resNP = computeFire(total, noPen);
+        var resNP = computeFire(total, noPen, state.assets);
         function ageText2(a) { return a !== null ? a + "歳" : "到達しません"; }
         function targetDiff2(v0, v1) { var d = v1 - v0; return (d >= 0 ? "+" : "−") + fmtYen(Math.abs(d)); }
         html += '<section class="card" style="margin-top:16px"><h2>公的年金の反映</h2>' +
@@ -2704,7 +3027,7 @@
           "<p style=\"margin:0\">サイドFIREの必要資産：年金なし " + fmtYen(resNP.targetSide) + " → 年金あり <b>" + fmtYen(res.targetSide) + "</b>（" + targetDiff2(resNP.targetSide, res.targetSide) + "）</p>" +
           "<p style=\"margin:0\">完全FIREの到達：年金なし " + ageText2(resNP.reachAgeFull) + " → 年金あり <b>" + ageText2(res.reachAgeFull) + "</b> ／ サイドFIREの到達：年金なし " + ageText2(resNP.reachAgeSide) + " → 年金あり <b>" + ageText2(res.reachAgeSide) + "</b></p>" +
           "</div>" +
-          '<p class="note" style="margin-top:10px">受給開始年齢より前は年金収入なしで取り崩し額を計算し、開始以降は「年間支出＋公的負担−年金収入（0未満にはしない）」を取り崩し額としています。年金額は手取り想定の入力値で、正確な見込み額はねんきん定期便・ねんきんネットでご確認ください。</p></section>';
+          '<p class="note" style="margin-top:10px">受給開始年齢より前は年金収入なしで取り崩し額を計算し、開始以降は「年間支出＋公的負担−年金収入（0未満にはしない）」を取り崩し額としています。年金はマクロ経済スライド分としてインフレ率−0.5%で調整する前提です。年金額は手取り想定の入力値で、正確な見込み額はねんきん定期便・ねんきんネットでご確認ください。</p></section>';
       } else if (!f.pensionEnabled) {
         html += '<section class="card" style="margin-top:16px"><h2>公的年金</h2><p class="dim" style="font-size:14px;margin:0;line-height:1.8">年金収入は考慮していません（年金なし＝保守的な目安）。上の「公的年金」設定をオンにすると、受給開始年齢以降の取り崩しを年金収入の分だけ差し引いて計算します。</p></section>';
       }
@@ -2740,16 +3063,15 @@
     // ------------------------------------------------------------------
     var importNotice = null; // {ok:string|null, err:string|null} — survives render()
     function dataHTML() {
-      var snaps = state.snapshots;
+      var snaps = sortedSnapshots();
       var html = '<div class="stack"><section class="card"><h2>資産の推移</h2>';
       if (snaps.length === 0) {
         html += '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">まだ記録がありません。概要タブの「今の資産を記録する」を押すと、その時点の総資産と内訳がここに残り、推移グラフが描かれます。</p>';
       } else {
         if (snaps.length >= 2) {
-          var series = [{ label: "総資産", color: "#5b7fa6", points: snaps.map(function(s, i){ return { x: i, y: s.totalJpy }; }) }];
+          var series = [{ label: "総資産", color: "#5b7fa6", points: snaps.map(function(s){ return { x: (Date.parse(s.recordedAt) || 0) / 86400000, y: s.totalJpy }; }) }];
           html += lineChartSVG(series, function(x) {
-            var s = snaps[Math.round(x)];
-            return s ? new Date(s.recordedAt).toLocaleDateString("ja-JP", { year: "2-digit", month: "numeric", day: "numeric" }) : "";
+            return new Date(x * 86400000).toLocaleDateString("ja-JP", { year: "2-digit", month: "numeric", day: "numeric" });
           }, function(v){ return fmtYen(v); }, 220);
         } else {
           html += '<p class="dim" style="font-size:14px;margin:0">記録が2件以上になると推移グラフが表示されます。</p>';
@@ -2762,20 +3084,21 @@
             (bd ? '<p class="note" style="margin:2px 0 0">' + esc(bd) + "</p>" : "") + "</div>" +
             '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0"><span class="num" style="font-size:16px;font-weight:800">' + fmtYen(s.totalJpy) + "</span>" +
             (confirming
-              ? '<button type="button" class="btn-danger" data-action="delete-snapshot" data-id="' + s.id + '">削除する</button><button type="button" class="btn-ghost" data-action="cancel-delete">やめる</button>'
-              : '<button type="button" class="btn-ghost" data-action="ask-delete-snap" data-id="' + s.id + '" aria-label="記録を削除">削除</button>') +
+              ? '<button type="button" class="btn-danger" data-action="delete-snapshot" data-id="' + esc(s.id) + '">削除する</button><button type="button" class="btn-ghost" data-action="cancel-delete">やめる</button>'
+              : '<button type="button" class="btn-ghost" data-action="ask-delete-snap" data-id="' + esc(s.id) + '" aria-label="記録を削除">削除</button>') +
             "</div></li>";
         }).join("") + "</ul>";
       }
       html += "</section>";
       html += '<section class="card"><h2>データの書き出し・読み込み</h2>' +
-        '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・記録・目標配分・FIREの条件を、まとめてJSONファイルに書き出せます。Muse上の資産ダッシュボードで書き出したJSONも、そのまま読み込めます（形式は共通です）。読み込むと現在のデータは置き換わります。</p>' +
+        '<p class="dim" style="font-size:14px;line-height:1.8;margin:0">資産・記録・目標配分・FIREの条件を、まとめてJSONファイルに書き出せます。Muse上の資産ダッシュボードで書き出したJSONも、そのまま読み込めます（形式は共通です）。読み込む前に置き換え内容を確認し、読み込み後は「元に戻す」で直前の状態へ1回だけ戻せます。ファイルにない項目（記録・目標・FIRE条件・ロック分など）は現在の設定を保持します。</p>' +
         '<div class="btn-row"><button type="button" class="btn-primary" data-action="export-json">JSONを書き出す</button>' +
         '<button type="button" class="btn-ghost" data-action="import-json">JSONを読み込む</button>' +
         '<input type="file" id="importFile" accept="application/json,.json" class="hidden" aria-label="読み込むJSONファイル"></div>' +
         '<p class="msg-ok' + (importNotice && importNotice.ok ? '' : ' hidden') + '" id="dataOk" role="status">' + (importNotice && importNotice.ok ? esc(importNotice.ok) : '') + '</p>' +
         '<p class="msg-err' + (importNotice && importNotice.err ? '' : ' hidden') + '" id="dataErr" role="alert">' + (importNotice && importNotice.err ? esc(importNotice.err) : '') + '</p>' +
         (importNotice && importNotice.ok ? '<div class="btn-row"><button type="button" class="btn-primary" data-action="go-dashboard">概要で総資産を確認する</button><button type="button" class="btn-ghost" data-action="go-assets">資産一覧を見る</button></div>' : '') +
+        (hasPreImportBackup() ? '<div class="btn-row"><button type="button" class="btn-ghost" data-action="undo-import">読み込み前に戻す（元に戻す）</button></div>' : '') +
         '<p class="note divider-note">データはこの端末のブラウザ内にだけ保存されます。機種変更やブラウザのデータ消去に備えて、ときどきJSONで書き出しておくのがおすすめです。iPhoneでは、Safariで開いた場合とホーム画面のショートカットから開いた場合で保存場所が分かれることがあります。片方で入力したデータがもう片方に表示されないときは、入力した側でJSONを書き出して、もう片方で読み込んでください。</p></section>';
       html += "</div>";
       return html;
@@ -2800,7 +3123,8 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
-      a.download = "asset-dashboard-" + new Date().toISOString().slice(0, 10) + ".json";
+      var jstDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      a.download = "asset-dashboard-" + jstDate + ".json";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2836,8 +3160,13 @@
       }
       return null;
     }
-    function importJSONData(parsed) {
-      // Double-encoded JSON (a JSON string containing JSON) — unwrap once.
+    var LS_PRE_IMPORT_KEY = LS_KEY + "-pre-import";
+    function hasPreImportBackup() {
+      try { return !!localStorage.getItem(LS_PRE_IMPORT_KEY); } catch (e) { return false; }
+    }
+    // JSONを解析だけして、置き換え内容を返す（まだ現在のデータは変えない）。
+    // ファイルにない項目は null として返し、適用時に現在の設定を保持する。
+    function parseImportData(parsed) {
       if (typeof parsed === "string") {
         try { parsed = JSON.parse(parsed); } catch (e) { return { error: "JSONとして読み取れませんでした。書き出したファイルを選んでください。現在のデータは変更していません。" }; }
       }
@@ -2857,48 +3186,73 @@
       if (assets.length === 0) {
         return { error: "資産リスト（" + rawList.length + "件）は見つかりましたが、1件も読み取れませんでした。各資産に「商品名（name / title など）」と「金額（valueJpy / amount / value など）」が必要です。1件目の項目：" + (firstKeys || "不明") + "。現在のデータは変更していません。" };
       }
+      assets = dedupeIds(assets);
       var snapFound = findImportedArray(parsed, ["snapshots","history","records","履歴","記録"]);
-      var snaps = [];
+      var snaps = null;
       if (snapFound) {
-        snaps = snapFound.list.map(function(x) {
+        snaps = sanitizeSnapshots(snapFound.list.map(function(x) {
           if (!x || typeof x !== "object") return null;
           var totPick = pickField(x, ["totalJpy","totalJPY","total","amount","value","balance","総資産","合計"]);
           var tot = totPick.found ? parseImportedValue(totPick.value) : null;
           if (tot === null) return null;
           var datePick = pickField(x, ["recordedAt","date","createdAt","at","日時","日付"]);
-          return { id: newId(), totalJpy: tot,
+          return { id: typeof x.id === "string" ? x.id : newId(), totalJpy: tot,
                    breakdown: (x.breakdown && typeof x.breakdown === "object") ? x.breakdown : {},
                    recordedAt: datePick.found && typeof datePick.value === "string" ? datePick.value : new Date().toISOString() };
-        }).filter(Boolean);
+        }).filter(Boolean));
       }
-      var targets = Object.assign({}, DEFAULT_TARGETS);
+      var targets = null;
       var targetsObj = findImportedObject(parsed, ["targets","targetAllocations","allocations","target","目標配分"]);
       if (targetsObj) {
+        targets = Object.assign({}, DEFAULT_TARGETS);
         Object.keys(targetsObj).forEach(function(k) {
           var v = Number(targetsObj[k]);
-          if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v)) targets[k] = v;
+          if (ASSET_CLASSES.indexOf(k) >= 0 && Number.isFinite(v)) targets[k] = Math.max(0, v);
         });
       }
       var fireObj = findImportedObject(parsed, ["fire","fireSettings","fireConfig"]) || findImportedObject(parsed, ["settings"]);
       var guardObj = findImportedObject(parsed, ["guard"]);
       var taObj = findImportedObject(parsed, ["targetAmounts"]);
-      var guardVal = guardObj ? sanitizeGuard(guardObj) : (state && state.guard ? state.guard : defaultGuard());
       var lockFound = findImportedArray(parsed, ["cashLock"]);
-      state = { assets: assets, snapshots: snaps, targets: targets,
-                targetAmounts: sanitizeTargetAmounts(taObj),
-                guard: guardVal,
-                cashLock: sanitizeCashLock(lockFound ? lockFound.list : null, guardVal),
-                fire: sanitizeFire(fireObj) };
-      // A deliberate import replaces the stored data on purpose, so it
-      // is the one action allowed to lift the recovery save-block. The
-      // unreadable original bytes stay preserved under the recovery
-      // key (saveState never writes that key).
+      var guardVal = guardObj ? sanitizeGuard(guardObj) : null;
+      return {
+        assets: assets, snapshots: snaps, targets: targets,
+        targetAmounts: taObj ? sanitizeTargetAmounts(taObj) : null,
+        guard: guardVal,
+        cashLock: lockFound ? sanitizeCashLock(lockFound.list, guardVal || (state && state.guard)) : null,
+        fire: fireObj ? sanitizeFire(fireObj) : null,
+        skipped: skipped, totalJpy: totalOf(assets), sourceKey: found.key
+      };
+    }
+    function applyImportData(data) {
+      // 置き換え前の状態を1世代保持し、「元に戻す」で戻せるようにする。
+      try { localStorage.setItem(LS_PRE_IMPORT_KEY, JSON.stringify(state)); } catch (e) {}
+      state = {
+        assets: data.assets,
+        snapshots: data.snapshots !== null ? data.snapshots : state.snapshots,
+        targets: data.targets !== null ? data.targets : state.targets,
+        targetAmounts: data.targetAmounts !== null ? data.targetAmounts : state.targetAmounts,
+        guard: data.guard !== null ? data.guard : state.guard,
+        cashLock: data.cashLock !== null ? data.cashLock : state.cashLock,
+        fire: data.fire !== null ? data.fire : state.fire
+      };
       recoveryPending = false;
       saveState();
-      // Verify the save actually landed (guards against blocked storage).
       var persisted = false;
-      try { var chk = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); persisted = Array.isArray(chk.assets) && chk.assets.length === assets.length; } catch (e) { persisted = false; }
-      return { assets: assets.length, snapshots: snaps.length, skipped: skipped, totalJpy: totalOf(assets), sourceKey: found.key, persisted: persisted };
+      try { var chk = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); persisted = Array.isArray(chk.assets) && chk.assets.length === data.assets.length; } catch (e) { persisted = false; }
+      return { assets: data.assets.length, snapshots: state.snapshots.length, skipped: data.skipped, totalJpy: data.totalJpy, sourceKey: data.sourceKey, persisted: persisted };
+    }
+    function undoImport() {
+      var raw = null;
+      try { raw = localStorage.getItem(LS_PRE_IMPORT_KEY); } catch (e) {}
+      if (!raw) return false;
+      var st = tryParseState(raw);
+      if (!st) return false;
+      state = st;
+      try { localStorage.removeItem(LS_PRE_IMPORT_KEY); } catch (e) {}
+      recoveryPending = false;
+      saveState();
+      return true;
     }
     function readImportFile(file) {
       if (file && typeof file.text === "function") return file.text();
@@ -2912,17 +3266,33 @@
       });
     }
     function recordSnapshot(feedbackEl) {
+      var total = totalOf(state.assets);
+      var today = new Date().toLocaleDateString("ja-JP");
+      var dup = sortedSnapshots().some(function(sn) {
+        return sn.totalJpy === total && new Date(sn.recordedAt).toLocaleDateString("ja-JP") === today;
+      });
+      if (dup) {
+        snapFeedbackMsg = "今日はすでに同じ総資産で記録済みです";
+        render();
+        return;
+      }
       var byClass = aggregate(state.assets, "assetClass");
       var breakdown = {};
       byClass.forEach(function(s){ breakdown[s.name] = s.value; });
-      state.snapshots.push({ id: newId(), totalJpy: totalOf(state.assets), breakdown: breakdown, recordedAt: new Date().toISOString() });
+      state.snapshots.push({ id: newId(), totalJpy: total, breakdown: breakdown, recordedAt: new Date().toISOString() });
       saveState();
-      if (feedbackEl) feedbackEl.textContent = "記録しました（「記録・データ」タブで確認できます）";
+      snapFeedbackMsg = "記録しました（「記録・データ」タブで確認できます）";
+      render();
     }
 
     // ------------------------------------------------------------------
     // Event binding
     // ------------------------------------------------------------------
+    var fireResultsTimer = null;
+    function scheduleFireResults() {
+      if (fireResultsTimer) clearTimeout(fireResultsTimer);
+      fireResultsTimer = setTimeout(function(){ fireResultsTimer = null; updateFireResults(); }, 250);
+    }
     function bindView() {
       // Chips inside the asset form
       document.querySelectorAll("[data-chip-group]").forEach(function(groupEl) {
@@ -2975,6 +3345,17 @@
         if (sumEl) sumEl.innerHTML = cashLockSummaryInner();
       };
       document.querySelectorAll("[data-cash-lock-field]").forEach(function(inp) {
+        var previewLock = function() {
+          if (inp.getAttribute("data-cash-lock-field") !== "amount") return;
+          var id = inp.getAttribute("data-id");
+          var v = parseAmount(inp.value);
+          var cash = state.assets.reduce(function(sum, h){ return sum + (h.assetClass === "現金" ? h.valueJpy : 0); }, 0);
+          var lock = cashLockItems().reduce(function(sum, x){ return sum + (x.id === id ? (v || 0) : (Number(x.amount) || 0)); }, 0);
+          var total = totalOf(state.assets);
+          var sumEl = document.getElementById("cashLockSummary");
+          if (sumEl) sumEl.innerHTML = "現金合計 <b>" + fmtYen(cash) + "</b> ／ ロック分 <b>" + fmtYen(lock) + "</b>" + pctOfTotalText(lock, total) +
+            " ／ 余剰資金 <b>" + fmtYen(cash - lock) + "</b>" + pctOfTotalText(cash - lock, total);
+        };
         var commitLock = function() {
           var id = inp.getAttribute("data-id");
           var field = inp.getAttribute("data-cash-lock-field");
@@ -2982,33 +3363,50 @@
           var it = state.cashLock.find(function(x){ return x.id === id; });
           if (!it) return;
           if (field === "name") it.name = inp.value;
-          else { var v = parseAmount(inp.value); if (v === null) return; it.amount = v; }
+          else if (inp.value.trim() === "") it.amount = 0;
+          else { var v = parseAmount(inp.value); if (v === null) { inp.value = String(it.amount); previewLock(); return; } it.amount = v; }
           cashLockSaved();
         };
-        inp.addEventListener("input", commitLock);
+        inp.addEventListener("input", previewLock);
         inp.addEventListener("change", commitLock);
+        inp.addEventListener("keydown", function(e){ if (e.key === "Enter") inp.blur(); });
       });
       // Target amounts in yen (primary). The legacy % targets are kept
       // in sync for advice/AI-summary compatibility.
       document.querySelectorAll("[data-target-yen]").forEach(function(inp) {
+        var previewTarget = function() {
+          var cls = inp.getAttribute("data-target-yen");
+          var achEl = document.querySelector('[data-target-achieved="' + cls + '"]');
+          if (!achEl) return;
+          if (inp.value.trim() === "") { achEl.textContent = "空欄＝未設定（確定すると自動計算に戻ります）"; return; }
+          achEl.textContent = achievedPctText(parseAmount(inp.value));
+        };
         var commitTarget = function() {
           var cls = inp.getAttribute("data-target-yen");
-          var v = parseAmount(inp.value);
-          var achEl = document.querySelector('[data-target-achieved="' + cls + '"]');
-          if (achEl) achEl.textContent = achievedPctText(v);
-          if (v === null) return;
           if (!state.targetAmounts) state.targetAmounts = {};
+          if (inp.value.trim() === "") {
+            delete state.targetAmounts[cls];
+            state.targets[cls] = 0;
+            saveState("✓ 保存しました");
+            render();
+            return;
+          }
+          var v = parseAmount(inp.value);
+          if (v === null) { render(); return; }
           state.targetAmounts[cls] = v;
           var total = totalOf(state.assets);
           if (total > 0) state.targets[cls] = Math.round(v / total * 1000) / 10;
           saveState("✓ 保存しました");
+          var achEl = document.querySelector('[data-target-achieved="' + cls + '"]');
+          if (achEl) achEl.textContent = achievedPctText(v);
           var sumEl = document.getElementById("targetSum");
           if (sumEl) sumEl.innerHTML = targetSumInner();
           var box = document.getElementById("rebalanceBox");
           if (box) box.innerHTML = rebalanceHTML();
         };
-        inp.addEventListener("input", commitTarget);
+        inp.addEventListener("input", previewTarget);
         inp.addEventListener("change", commitTarget);
+        inp.addEventListener("keydown", function(e){ if (e.key === "Enter") inp.blur(); });
       });
       // Sim controls
       document.querySelectorAll("[data-sim-mode]").forEach(function(btn) {
@@ -3070,23 +3468,44 @@
       // FIRE inputs: commit parsed value on input/change without ever
       // rewriting the input's own text, so "4.5" / "300万" never vanish.
       document.querySelectorAll("[data-fire]").forEach(function(inp) {
-        var commit = function() {
+        var commit = function(ev) {
           var key = inp.getAttribute("data-fire");
           var kind = inp.getAttribute("data-kind");
           var v = kind === "yen" ? parseAmount(inp.value) : parseDecimal(inp.value);
           if (v === null) return;
           if (key === "currentAge") v = Math.min(100, Math.max(0, Math.round(v)));
-          if (key === "sideBurdenRatePct" || key === "nisaPct" || key === "gainSharePct" || key === "withdrawalTaxPct") v = Math.min(100, Math.max(0, v));
+          if (key === "sideBurdenRatePct" || key === "nisaPct" || key === "gainSharePct" || key === "withdrawalTaxPct" || key === "withdrawalRatePct" || key === "crashDropPct") v = Math.min(100, Math.max(0, v));
+          if (key === "inflationPct") v = Math.min(30, Math.max(-20, v));
           if (key === "longevityAge") v = Math.min(120, Math.max(60, Math.round(v)));
           if (key === "pensionStartAge") v = Math.min(75, Math.max(60, Math.round(v)));
+          if (key === "sideIncomeEndAge") v = Math.min(100, Math.max(0, Math.round(v)));
           state.fire[key] = v;
           saveState();
           var penNote = document.getElementById("pensionAdjustedNote");
           if (penNote) penNote.textContent = pensionAdjustedText(firePensionParams(state.fire));
-          updateFireResults();
+          if (ev && ev.type === "input") scheduleFireResults(); else updateFireResults();
         };
         inp.addEventListener("input", commit);
         inp.addEventListener("change", commit);
+      });
+      document.querySelectorAll("[data-fire-return]").forEach(function(inp) {
+        var commitReturn = function(ev) {
+          var cls = inp.getAttribute("data-fire-return");
+          var v = parseDecimal(inp.value);
+          if (v === null) return;
+          v = Math.min(30, Math.max(-20, v));
+          if (!state.fire.classReturns || typeof state.fire.classReturns !== "object") {
+            state.fire.classReturns = fireClassReturns(state.fire);
+          }
+          state.fire.classReturns[cls] = v;
+          if (cls === "株式") state.fire.annualReturnPct = v;
+          saveState();
+          var wEl = document.getElementById("fireWeightedReturn");
+          if (wEl) wEl.textContent = fireWeightedReturnText();
+          if (ev && ev.type === "input") scheduleFireResults(); else updateFireResults();
+        };
+        inp.addEventListener("input", commitReturn);
+        inp.addEventListener("change", commitReturn);
       });
       var crashBox = document.querySelector("[data-fire-crash]");
       if (crashBox) {
@@ -3124,8 +3543,15 @@
               showDataMsg(null, "JSONとして読み取れませんでした。書き出したファイルを選んでください。現在のデータは変更していません。");
               return;
             }
-            var res = importJSONData(parsed);
-            if (res.error) { showDataMsg(null, res.error); return; }
+            var data = parseImportData(parsed);
+            if (data.error) { showDataMsg(null, data.error); return; }
+            var curTotal = totalOf(state.assets);
+            var confirmMsg = "資産" + data.assets.length + "件・合計" + fmtYen(data.totalJpy) + "に置き換えます。現在の資産" + state.assets.length + "件・合計" + fmtYen(curTotal) + "は消えます。よろしいですか？（ファイルにない項目は現在の設定を保持し、読み込み後は「元に戻す」で直前の状態へ戻せます）";
+            if (!window.confirm(confirmMsg)) {
+              showDataMsg(null, "読み込みをやめました。現在のデータは変更していません。");
+              return;
+            }
+            var res = applyImportData(data);
             formState = null;
             var msg = "読み込みが完了しました：資産 " + res.assets + "件（合計 " + fmtYenFull(res.totalJpy) + "）・記録 " + res.snapshots + "件を反映しました。概要タブの総資産と資産一覧に反映されています。";
             if (res.skipped > 0) msg += " ※" + res.skipped + "件は商品名・金額を読み取れず除外しました。";
@@ -3180,9 +3606,20 @@
         state.cashLock.push({ id: newId(), name: "新しい項目", amount: 0 });
         saveState("✓ 保存しました"); render();
       }
+      else if (action === "ask-delete-cash-lock") { formState = { deleteLockId: id }; render(); }
+      else if (action === "undo-import") {
+        if (undoImport()) {
+          formState = null;
+          importNotice = { ok: "読み込み前の状態に戻しました。", err: null };
+          render();
+        } else {
+          showDataMsg(null, "戻せる読み込み前のデータがありませんでした。");
+        }
+      }
       else if (action === "delete-cash-lock") {
         if (!Array.isArray(state.cashLock)) state.cashLock = cashLockItems();
         state.cashLock = state.cashLock.filter(function(x){ return x.id !== id; });
+        formState = null;
         saveState("✓ 保存しました"); render();
       }
       else if (action === "copy-ai-summary") copyAiSummary();
