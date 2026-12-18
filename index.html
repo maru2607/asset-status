@@ -588,7 +588,13 @@
       function finish(out) {
         var res = { assetClass: out.assetClass, currency: out.currency, sector: out.sector };
         if (res.assetClass === "現金") {
-          if (normalized.indexOf("ユーロ") >= 0 || normalized.indexOf("EUR") >= 0) {
+          if (normalized.indexOf("ポンド") >= 0 || normalized.indexOf("GBP") >= 0) {
+            res.currency = "GBP";
+          } else if (normalized.indexOf("フラン") >= 0 || normalized.indexOf("CHF") >= 0) {
+            res.currency = "CHF";
+          } else if (normalized.indexOf("豪ドル") >= 0 || normalized.indexOf("AUD") >= 0) {
+            res.currency = "AUD";
+          } else if (normalized.indexOf("ユーロ") >= 0 || normalized.indexOf("EUR") >= 0) {
             res.currency = "EUR";
           } else if (normalized.indexOf("ドル") >= 0 || normalized.indexOf("USD") >= 0 || normalized.indexOf("外貨") >= 0) {
             res.currency = "USD";
@@ -750,6 +756,9 @@
       // 現金は建て通貨そのまま（ユーロ預金・ユーロ建てMMFはユーロ100%。
       // 欧州株内訳は株式名の場合だけ使う。「MMF」だけの登録は円100%）
       if (cls.assetClass === "現金") {
+        if (has("ポンド","GBP") || cls.currency === "GBP") return {"GBP":100};
+        if (has("フラン","CHF") || cls.currency === "CHF") return {"CHF":100};
+        if (has("豪ドル","AUD") || cls.currency === "AUD") return {"その他":100};
         if (has("ユーロ","EUR") || cls.currency === "EUR") return {"EUR":100};
         if (has("ドル","USD","外貨") || cls.currency === "USD") return {"USD":100};
         return {"JPY":100};
@@ -776,13 +785,26 @@
       }
       if (cls.currency === "USD") return {"USD":100};
       if (cls.currency === "EUR") return Object.assign({}, CUR_EXP_EUROPE);
+      if (cls.currency === "GBP") return {"GBP":100};
+      if (cls.currency === "CHF") return {"CHF":100};
+      if (cls.currency === "ゴールド") return {"ゴールド":100};
+      if (cls.currency === "暗号資産") return {"暗号資産":100};
       if (cls.currency === "JPY") return {"JPY":100};
       if (cls.currency && cls.currency !== "JPY") return {"その他":100};
       if (cls.sector === "分散") return Object.assign({}, CUR_EXP_WORLD);
       return {"JPY":100};
     }
     function effectiveCurrencyExposure(h) {
-      var stored = Object.keys(h.currencyWeights || {}).filter(function(k){ return EXPOSURE_CURRENCIES.indexOf(k) >= 0 && h.currencyWeights[k] > 0; });
+      // 保存済み内訳のAUD（豪ドル）は表示区分がないため「その他」に寄せる
+      // （黙って落として残りを100%に膨らませない）。
+      var storedWeights = {};
+      Object.keys(h.currencyWeights || {}).forEach(function(k) {
+        var key = k === "AUD" ? "その他" : k;
+        if (EXPOSURE_CURRENCIES.indexOf(key) >= 0 && h.currencyWeights[k] > 0) {
+          storedWeights[key] = (storedWeights[key] || 0) + h.currencyWeights[k];
+        }
+      });
+      var stored = Object.keys(storedWeights);
       var raw;
       // ゴールドの保存済み内訳が単独100%（旧自動推定の米ドル100%や
       // ヘッジありの円100%）の場合は、表示上ゴールド枠に寄せる。
@@ -790,8 +812,13 @@
       if (stored.length === 1 && (stored[0] === "USD" || stored[0] === "JPY") &&
           (isGoldName(h.name) || h.assetClass === "コモディティ")) {
         raw = {"ゴールド":100};
+      } else if (stored.length === 1 && stored[0] !== "JPY" && stored[0] !== "ゴールド" &&
+                 isHedgedName(h.name) && !isGoldName(h.name)) {
+        // ヘッジあり商品の保存済み内訳が単独の外貨100%（旧自動推定など）の
+        // 場合は、前提どおり円100%に寄せる（複数区分の手修正は尊重する）。
+        raw = {"JPY":100};
       } else if (stored.length > 0) {
-        raw = {}; stored.forEach(function(k){ raw[k] = h.currencyWeights[k]; });
+        raw = {}; stored.forEach(function(k){ raw[k] = storedWeights[k]; });
       } else {
         raw = estimateCurrencyExposure(h.name, { assetClass: h.assetClass, currency: h.currency, sector: h.sector });
       }
@@ -1487,7 +1514,7 @@
       if (cwObj.found && cwObj.value && typeof cwObj.value === "object" && !Array.isArray(cwObj.value)) {
         Object.keys(cwObj.value).forEach(function(k) {
           var key = String(k).toUpperCase();
-          var mapped = key === "JPY" || k === "円" ? "JPY" : key === "USD" || k === "ドル" || k === "米ドル" ? "USD" : key === "EUR" || k === "ユーロ" ? "EUR" : key === "GBP" || k === "英ポンド" || k === "ポンド" ? "GBP" : key === "CHF" || k === "スイスフラン" ? "CHF" : (k === "ゴールド" || key === "GOLD" ? "ゴールド" : (k === "暗号資産" || key === "CRYPTO" ? "暗号資産" : (k === "その他" || key === "OTHER" || key === "OTHERS" ? "その他" : null)));
+          var mapped = key === "JPY" || k === "円" ? "JPY" : key === "USD" || k === "ドル" || k === "米ドル" ? "USD" : key === "EUR" || k === "ユーロ" ? "EUR" : key === "GBP" || k === "英ポンド" || k === "ポンド" ? "GBP" : key === "CHF" || k === "スイスフラン" ? "CHF" : (k === "ゴールド" || key === "GOLD" ? "ゴールド" : (k === "暗号資産" || key === "CRYPTO" ? "暗号資産" : (k === "その他" || key === "OTHER" || key === "OTHERS" || key === "AUD" || k === "豪ドル" ? "その他" : null)));
           var w = Number(cwObj.value[k]);
           if (mapped && Number.isFinite(w) && w > 0) cw[mapped] = (cw[mapped] || 0) + w;
         });
@@ -2304,14 +2331,16 @@
         return { name:c, current:current, currentPct:pctOf[c] || 0, targetPct:nt.map[c], targetYen:targetYen,
                  shortfall:targetYen - current, excess:current - targetYen, candidate:top ? top.name : null };
       });
-      var buy = rows.filter(function(r){ return r.shortfall >= 10000; })
-        .sort(function(a,b){ return b.shortfall - a.shortfall; }).slice(0, 3);
+      var buyAll = rows.filter(function(r){ return r.shortfall >= 10000; })
+        .sort(function(a,b){ return b.shortfall - a.shortfall; });
+      var buy = buyAll.slice(0, 3);
       var surplus = Math.max(0, lockT.surplus);
       var remaining = surplus;
       buy.forEach(function(r){ r.suggested = Math.min(r.shortfall, remaining); remaining -= r.suggested; });
       var noBuy = rows.filter(function(r){ return r.excess >= 10000; })
         .sort(function(a,b){ return b.excess - a.excess; }).slice(0, 3);
-      var investable = Math.min(surplus, buy.reduce(function(a,r){ return a + r.shortfall; }, 0));
+      // 投資に回せる目安は、表示する上位3クラスだけでなく不足クラス全体で見る
+      var investable = Math.min(surplus, buyAll.reduce(function(a,r){ return a + r.shortfall; }, 0));
       return { surplus:surplus, lock:lockT.lock, investable:investable, buy:buy, noBuy:noBuy };
     }
     function nextBuySummaryText(info) {
@@ -2887,13 +2916,19 @@
         "</div>";
       }).join("");
       return foldCardHTML("assets-targets", "目標額（円）とリバランス提案",
-        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は円額で入力（「2000万」可）。空欄は未設定（推定値で自動計算）。確定で保存します。</p>' + rows +
+        '<p class="dim" style="font-size:14px;margin:0 0 6px">目標は円額で入力（「2000万」可）。空欄は未設定で推定値を表示。円目標が1つでもあると、リバランスは設定したクラスだけが対象です。確定で保存します。</p>' + rows +
         '<p class="num" style="margin:12px 0 0;font-size:14px" id="targetSum">' + targetSumInner() + "</p>" +
         '<div id="rebalanceBox">' + rebalanceHTML() + "</div>");
     }
     function targetSumInner() {
       var total = totalOf(state.assets);
-      var sumYen = ASSET_CLASSES.reduce(function(x,c){ return x + targetAmountFor(c, total); }, 0);
+      // 円目標を設定したクラスがある場合は、その合計だけを示す
+      // （未設定クラスの推定値を混ぜると合計が実態より大きく見えるため）。
+      var hasYen = ASSET_CLASSES.some(function(c){ return state.targetAmounts && Number.isFinite(state.targetAmounts[c]); });
+      var sumYen = ASSET_CLASSES.reduce(function(x,c){
+        if (hasYen && !(state.targetAmounts && Number.isFinite(state.targetAmounts[c]))) return x;
+        return x + targetAmountFor(c, total);
+      }, 0);
       var pct = total > 0 ? sumYen / total * 100 : 0;
       return "目標額の合計：<b>" + fmtYen(sumYen) + "</b>" +
         (total > 0 ? ' <span class="dim">（総資産 ' + fmtYen(total) + " の " + fmtPct(pct) + "）</span>" : "");
@@ -2904,10 +2939,14 @@
       var total = totalOf(holdings);
       var byClass = aggregate(holdings, "assetClass");
       var curMap = {}; byClass.forEach(function(x){ curMap[x.name] = x.value; });
+      // 円目標を設定したクラスがある場合は、そのクラスだけを対象にする
+      // （「次に買うもの」・アドバイスと同じ基準。未設定クラスの推定目標で
+      // 買い増し提案を出さない）。円目標が全くない場合だけ％目標で自動計算。
+      var hasYen = ASSET_CLASSES.some(function(c){ return state.targetAmounts && Number.isFinite(state.targetAmounts[c]); });
       var rows = ASSET_CLASSES.map(function(c, i) {
         var diff = targetAmountFor(c, total) - (curMap[c] || 0);
-        return { name: c, idx: i, diff: diff };
-      }).filter(function(r){ return Math.abs(r.diff) >= 10000; })
+        return { name: c, idx: i, diff: diff, isSet: !!(state.targetAmounts && Number.isFinite(state.targetAmounts[c])) };
+      }).filter(function(r){ return (!hasYen || r.isSet) && Math.abs(r.diff) >= 10000; })
         .sort(function(a,b){ return Math.abs(b.diff) - Math.abs(a.diff); });
       if (rows.length === 0) return '<p style="font-size:14px;margin:10px 0 0">現在の配分は目標額にほぼ沿っています（差10,000円未満のクラスのみ）。</p>';
       return '<ul class="reb-list">' + rows.map(function(r) {
