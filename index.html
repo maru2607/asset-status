@@ -3150,9 +3150,9 @@
     // ------------------------------------------------------------------
     // Simulate view （暴落・為替）
     // ------------------------------------------------------------------
-    var simState = { mode: "scenario", scenarioId: "lehman", uniformPct: 30, custom: null, yenMove: 20, fxCurrentRate: 155, fxTargetRate: 120 };
+    var simState = { mode: "scenario", scenarioId: "lehman", uniformPct: 30, custom: null, yenMove: 20, fxCurrentRate: 160, fxTargetRate: 120 };
     // 為替：ドル円が 現在レート → 目標レート へ動いたときの外貨建て資産の倍率。
-    // 例）155円 → 120円 なら倍率は 120/155（円高で外貨建ては目減り）。
+    // 例）160円 → 120円 なら倍率は 120/160（円高で外貨建ては目減り）。
     function fxFactor() {
       var cur = Number(simState.fxCurrentRate), tgt = Number(simState.fxTargetRate);
       if (!Number.isFinite(cur) || cur <= 0 || !Number.isFinite(tgt) || tgt <= 0) return 1;
@@ -3289,7 +3289,7 @@
           '<span style="display:flex;align-items:center;gap:6px"><input class="input num" id="fxTargetInput" type="text" inputmode="decimal" data-fx="target" value="' + esc(String(simState.fxTargetRate)) + '" autocomplete="off" aria-label="目標レートを数字で入力"><span class="target-unit">円</span></span></label>' +
           '<label class="field"><span class="flabel">現在の想定レート（ドル円）</span>' +
           '<span style="display:flex;align-items:center;gap:6px"><input class="input num" id="fxCurrentInput" type="text" inputmode="decimal" data-fx="current" value="' + esc(String(simState.fxCurrentRate)) + '" autocomplete="off" aria-label="現在の想定レート（ドル円）"><span class="target-unit">円</span></span>' +
-          '<span class="hint">いまのドル円の目安（初期値155円は固定値のため、実際のレートに合わせて更新してください）。目標レートまでの変動を試算します。</span></label>' +
+          '<span class="hint">いまのドル円の目安。初期値は160円（2026年12月21日時点の水準は約161.8円）。使うときは今のレートに直してください。目標レートまでの変動を試算します。</span></label>' +
           '<p class="note" style="margin:10px 0 0">前提：通貨内訳（実質、2026年11月末の指数構成に基づく概算）で按分して再評価。円部分は不変。米ドル部分はドル円変動率（目標レート÷現在の想定レート−1）で増減し、ユーロ・英ポンド・スイスフラン・暗号資産・その他も同じ変動率で動く簡易試算（実際の他通貨はドル円と連動しない場合あり）。ゴールドは別枠表示だが、ヘッジなしはドル円連動、ヘッジありは不変。内訳は資産タブの編集で変更可。</p>';
       }
       html += primary;
