@@ -498,6 +498,7 @@
       taxEnabled: true, sideBurdenRatePct: 20,
       nisaPct: 50, gainSharePct: 50, withdrawalTaxPct: 20.315,
       postRetirementBurden: 400000,
+      spendingTaxMigrationV1: false,
       burdenReductionAge: 60, burdenReductionAnnual: 210000,
       longevityAge: 100,
       pensionEnabled: true, pensionAnnual: 1300000, pensionStartAge: 65,
@@ -1067,6 +1068,18 @@
       s.crashEnabled = !!s.crashEnabled;
       s.taxEnabled = s.taxEnabled !== false;
       s.pensionEnabled = s.pensionEnabled !== false;
+      // 一回限りの移行：年間支出350万円（税金込みのつもり）に公的負担
+      // 40万円が上乗せされていた二重計上を、支出300万円＋公的負担
+      // 40万円に直す。条件に合わない場合も含めフラグは一度だけ立て、
+      // 後から意図的に350万円に戻しても再移行しない。
+      if (src && src.spendingTaxMigrationV1 === true) {
+        s.spendingTaxMigrationV1 = true;
+      } else {
+        if (s.annualSpending === 3500000 && s.postRetirementBurden === 400000 && s.taxEnabled) {
+          s.annualSpending = 3000000;
+        }
+        s.spendingTaxMigrationV1 = true;
+      }
       return s;
     }
     function fireClassReturns(s) { return normalizeFireSettings(s).classReturns; }
@@ -1374,7 +1387,7 @@
     var state = null;
     function newId() { return "id-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36); }
     function blankState() {
-      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: defaultFire(), lastExportedAt: null, hideTotal: false };
+      return { assets: [], snapshots: [], targets: Object.assign({}, DEFAULT_TARGETS), targetAmounts: {}, guard: defaultGuard(), cashLock: defaultCashLock(), fire: normalizeFireSettings(defaultFire()), lastExportedAt: null, hideTotal: false };
     }
     // ISO日時文字列として妥当なら正規化して返し、そうでなければ null。
     function sanitizeIsoDate(v) {
@@ -1562,6 +1575,7 @@
         }
         if (Number.isFinite(Number(f.expectedTargetPct))) out.expectedTargetPct = Number(f.expectedTargetPct);
         out.crashEnabled = !!f.crashEnabled;
+        out.spendingTaxMigrationV1 = f.spendingTaxMigrationV1 === true;
         out.taxEnabled = ("taxEnabled" in f) ? !!f.taxEnabled : DEFAULT_FIRE.taxEnabled;
         out.pensionEnabled = ("pensionEnabled" in f) ? !!f.pensionEnabled : DEFAULT_FIRE.pensionEnabled;
       }
@@ -2667,7 +2681,7 @@
         L.push("※期待値は長期平均の目安で毎年一定ではなく、暴落年はマイナス。FIRE計算には使わず、計算はFIRE計算用リターン（保守的）で行います。");
       }
       if (f.annualSpending > 0) {
-        L.push("・年間支出：" + yenText(f.annualSpending) + "／取り崩し率（参考）：" + fmtPct(f.withdrawalRatePct));
+        L.push("・年間支出：" + yenText(normalizeFireSettings(f).annualSpending) + "（税・社会保険料を除く生活費" + (f.taxEnabled ? "。公的負担は別に上乗せ" : "") + "）／取り崩し率（参考）：" + fmtPct(f.withdrawalRatePct));
         if (f.sideIncome > 0) L.push("・サイドFIRE後のパート収入（額面・年額）：" + yenText(f.sideIncome) + "（" + (f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge) + "歳以降なし）");
         if (fireRes) {
           L.push("・完全FIRE：必要資産 " + yenText(fireRes.targetFull) + "／進捗 " + fmtPct(fireRes.progressFull) + "／到達見込み " + (fireRes.reachAgeFull !== null ? fireRes.reachAgeFull + "歳（あと" + fireRes.yearsFull + "年）" : fireRes.longevityAge + "歳までに到達しない見込み"));
@@ -3397,7 +3411,7 @@
         fireFieldHTML("現在の年齢（歳）", "currentAge", String(f.currentAge), "int") +
         fireFieldHTML("サイドFIRE目標年齢（歳）", "sideFireTargetAge", String(fNorm.sideFireTargetAge), "int", "初期値45歳。") +
         fireFieldHTML("想定寿命（歳）", "longevityAge", String(f.longevityAge == null ? 100 : f.longevityAge), "int", "初期値100歳。この年齢まで持つ必要額が基準です。") +
-        fireFieldHTML("年間支出（円）", "annualSpending", yen(f.annualSpending), "yen", "FIRE後の生活費（税・社保除く）。「300万」入力可。") +
+        fireFieldHTML("年間支出（円）", "annualSpending", yen(fNorm.annualSpending), "yen", "税・社会保険料を除く生活費。公的負担は別に上乗せされます。「300万」入力可。") +
         fireFieldHTML("毎月の積立額（円）", "monthlySaving", yen(f.monthlySaving), "yen", "「21万」入力可。株式に加算して計算します。") +
         fireFieldHTML("パート収入（年額・額面、円）", "sideIncome", yen(f.sideIncome), "yen", "サイドFIRE後の収入。「60万」入力可。") +
         fireFieldHTML("パート収入の終了年齢（歳）", "sideIncomeEndAge", String(f.sideIncomeEndAge == null ? 60 : f.sideIncomeEndAge), "int", "初期値60歳。以降は収入なしで計算します。") +
@@ -4226,6 +4240,20 @@
       updateSaveStatus(false);
       if (!restoreInfo) showStorageWarning();
     } else if (!restoreInfo) {
+      // 一回限りの支出移行（spendingTaxMigrationV1）を保存にも反映する。
+      // 保存済みデータにフラグがなければ、移行結果とフラグを書き戻す。
+      try {
+        var rawSaved = localStorage.getItem(LS_KEY);
+        var rawFire = null;
+        if (rawSaved) {
+          var parsedSaved = JSON.parse(rawSaved);
+          var savedContainers = [parsedSaved, parsedSaved && parsedSaved.state, parsedSaved && parsedSaved.data];
+          for (var sci = 0; sci < savedContainers.length; sci++) {
+            if (savedContainers[sci] && savedContainers[sci].fire) { rawFire = savedContainers[sci].fire; break; }
+          }
+        }
+        if (!rawFire || rawFire.spendingTaxMigrationV1 !== true) saveState();
+      } catch (e) {}
       try { lastPayload = JSON.stringify(state); } catch (e) { lastPayload = null; }
       updateSaveStatus(true, stateHasData(state) ? "保存済み（前回のデータを読み込みました）" : "入力すると自動でこの端末に保存されます");
     }
