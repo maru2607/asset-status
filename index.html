@@ -499,6 +499,7 @@
       nisaPct: 50, gainSharePct: 50, withdrawalTaxPct: 20.315,
       postRetirementBurden: 400000,
       spendingTaxMigrationV1: false,
+      taxBurdenMigrationV1: false,
       burdenReductionAge: 60, burdenReductionAnnual: 210000,
       longevityAge: 100,
       pensionEnabled: true, pensionAnnual: 1300000, pensionStartAge: 65,
@@ -1080,6 +1081,21 @@
         }
         s.spendingTaxMigrationV1 = true;
       }
+      // 一回限りの移行：公的負担50万円・非NISA割合80%（nisaPct 20%）・
+      // 利益割合70%という厳しめの設定を、現実的だけど保守的な
+      // 公的負担40万円・非NISA割合70%（nisaPct 30%）・利益割合60%に直す。
+      // 条件に合わない場合も含めフラグは一度だけ立て、後から意図的に
+      // 戻しても再移行しない。
+      if (src && src.taxBurdenMigrationV1 === true) {
+        s.taxBurdenMigrationV1 = true;
+      } else {
+        if (s.postRetirementBurden === 500000 && s.nisaPct === 20 && s.gainSharePct === 70) {
+          s.postRetirementBurden = 400000;
+          s.nisaPct = 30;
+          s.gainSharePct = 60;
+        }
+        s.taxBurdenMigrationV1 = true;
+      }
       return s;
     }
     function fireClassReturns(s) { return normalizeFireSettings(s).classReturns; }
@@ -1576,6 +1592,7 @@
         if (Number.isFinite(Number(f.expectedTargetPct))) out.expectedTargetPct = Number(f.expectedTargetPct);
         out.crashEnabled = !!f.crashEnabled;
         out.spendingTaxMigrationV1 = f.spendingTaxMigrationV1 === true;
+        out.taxBurdenMigrationV1 = f.taxBurdenMigrationV1 === true;
         out.taxEnabled = ("taxEnabled" in f) ? !!f.taxEnabled : DEFAULT_FIRE.taxEnabled;
         out.pensionEnabled = ("pensionEnabled" in f) ? !!f.pensionEnabled : DEFAULT_FIRE.pensionEnabled;
       }
@@ -4240,7 +4257,7 @@
       updateSaveStatus(false);
       if (!restoreInfo) showStorageWarning();
     } else if (!restoreInfo) {
-      // 一回限りの支出移行（spendingTaxMigrationV1）を保存にも反映する。
+      // 一回限りの移行（spendingTaxMigrationV1 / taxBurdenMigrationV1）を保存にも反映する。
       // 保存済みデータにフラグがなければ、移行結果とフラグを書き戻す。
       try {
         var rawSaved = localStorage.getItem(LS_KEY);
@@ -4252,7 +4269,7 @@
             if (savedContainers[sci] && savedContainers[sci].fire) { rawFire = savedContainers[sci].fire; break; }
           }
         }
-        if (!rawFire || rawFire.spendingTaxMigrationV1 !== true) saveState();
+        if (!rawFire || rawFire.spendingTaxMigrationV1 !== true || rawFire.taxBurdenMigrationV1 !== true) saveState();
       } catch (e) {}
       try { lastPayload = JSON.stringify(state); } catch (e) { lastPayload = null; }
       updateSaveStatus(true, stateHasData(state) ? "保存済み（前回のデータを読み込みました）" : "入力すると自動でこの端末に保存されます");
