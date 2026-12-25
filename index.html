@@ -665,6 +665,19 @@
       return out;
     }
 
+    // 「除く米国」系（先進国・全世界とも米国を含まない）は、米国を含む
+    // 先進国株（MSCIコクサイ）ではなくVEA相当の内訳で推定する。
+    function isExUsName(name) {
+      var n = String(name || "").toUpperCase().replace(/[\s　]/g, "");
+      return ["除く米国","米国除く","米国を除く","米国除外","除くアメリカ","アメリカ除く","EX-US","EXUS","EX.USA","EXUSA"].some(function(w){ return n.indexOf(w) >= 0; });
+    }
+    // 保存済み内訳が旧誤判定テーブルと完全一致するか（手修正は尊重する）。
+    function weightsEqualTable(weights, table) {
+      var keys = Object.keys(weights || {}).filter(function(k){ return Number(weights[k]) > 0; });
+      var tableKeys = Object.keys(table);
+      if (keys.length !== tableKeys.length) return false;
+      return tableKeys.every(function(k){ return Math.abs(Number(weights[k]) - table[k]) < 0.001; });
+    }
     function estimateSectorMix(name, cls) {
       var n = String(name || "").toUpperCase().replace(/\s+/g, "");
       function has() {
@@ -688,6 +701,7 @@
       if (has("HDV","SCHD","高配当","配当")) return Object.assign({}, MIX_DIVIDEND);
       if (has("S&P","Ｓ＆Ｐ","VOO","SPY","IVV","SPXL")) return Object.assign({}, MIX_SP500);
       if (hasWordToken(n, "VTI") || has("全米","米国株式","米国株","アメリカ")) return Object.assign({}, MIX_SP500);
+      if (isExUsName(name)) return Object.assign({}, MIX_VEA);
       if (has("全世界","オールカントリー","オルカン","ACWI","2559") || hasWordToken(n, "VT")) return Object.assign({}, MIX_WORLD);
       if (has("新興国","VWO","エマージング","EMERGING")) return Object.assign({}, MIX_EMERGING);
       if (has("TOPIX","日経","日本株","1306","1489")) return Object.assign({}, MIX_JAPAN);
@@ -709,7 +723,10 @@
     function effectiveMix(h) {
       var stored = Object.keys(h.sectorWeights || {}).filter(function(k){ return h.sectorWeights[k] > 0; });
       var raw;
-      if (stored.length > 0) {
+      if (stored.length > 0 && isExUsName(h.name) && weightsEqualTable(h.sectorWeights, MIX_DEVELOPED)) {
+        // 旧誤判定（米国含む先進国株の内訳）で保存された分だけ救済する。
+        raw = Object.assign({}, MIX_VEA);
+      } else if (stored.length > 0) {
         raw = {}; stored.forEach(function(k){ raw[k] = h.sectorWeights[k]; });
       } else {
         raw = estimateSectorMix(h.name, { assetClass: h.assetClass, currency: h.currency, sector: h.sector });
@@ -771,6 +788,7 @@
         return {"JPY":100};
       }
       if (hasWordToken(n, "VTI")) return {"USD":100};
+      if (isExUsName(name)) return Object.assign({}, CUR_EXP_VEA);
       if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","2559") || hasWordToken(n, "VT")) return Object.assign({}, CUR_EXP_WORLD);
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
       if (has("VEA")) return Object.assign({}, CUR_EXP_VEA);
@@ -819,6 +837,9 @@
       if (stored.length === 1 && (stored[0] === "USD" || stored[0] === "JPY") &&
           (isGoldName(h.name) || h.assetClass === "コモディティ")) {
         raw = {"ゴールド":100};
+      } else if (isExUsName(h.name) && weightsEqualTable(storedWeights, CUR_EXP_DEVELOPED)) {
+        // 旧誤判定（米ドル77%等の米国含む先進国株）で保存された分だけ救済する。
+        raw = Object.assign({}, CUR_EXP_VEA);
       } else if (stored.length === 1 && stored[0] !== "JPY" && stored[0] !== "ゴールド" &&
                  isHedgedName(h.name) && !isGoldName(h.name)) {
         // ヘッジあり商品の保存済み内訳が単独の外貨100%（旧自動推定など）の
@@ -2058,7 +2079,7 @@
       return '<section class="card"><h2>通貨別の割合（実質エクスポージャー・円換算）</h2><div class="donut-flex">' +
         donutSVG(slices, 168, fmtYen(total), "総資産") +
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
-        '<p class="note divider-note">集計の前提：建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国除く先進国株） 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></section>';
+        '<p class="note divider-note">集計の前提：建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></section>';
     }
 
     // ------------------------------------------------------------------
@@ -2131,7 +2152,7 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details" data-fold="bd-currency-note"' + foldOpenAttr("bd-currency-note", false) + '><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、VEA（米国除く先進国株） 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
+          '<details class="compact-details" data-fold="bd-currency-note"' + foldOpenAttr("bd-currency-note", false) + '><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
@@ -2894,7 +2915,11 @@
       if (holdings.length === 0) {
         html += '<p class="dim" style="font-size:14px;margin:8px 0 0">まだ資産が登録されていません。「＋ 追加」から登録を。</p>';
       } else {
-        html += '<ul class="asset-list">' + holdings.map(function(h) {
+        // 表示のみ評価額の高い順（同額は登録順）。保存データの順序は変えない。
+        var sortedHoldings = holdings.map(function(h, i){ return { h: h, i: i }; })
+          .sort(function(a, b){ return (b.h.valueJpy - a.h.valueJpy) || (a.i - b.i); })
+          .map(function(x){ return x.h; });
+        html += '<ul class="asset-list">' + sortedHoldings.map(function(h) {
           var mix = effectiveMix(h);
           // 内訳タグは上位3分野だけだと合計が100%に見えず紛らわしい
           // （例：S&P500で「テクノロジー30%・消費財14%・金融13%」だけ
