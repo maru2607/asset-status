@@ -539,12 +539,22 @@
         result:{ assetClass:"暗号資産", currency:"その他", sector:"暗号資産" } },
       { words:["企業型DC","iDeCo","イデコ","確定拠出年金","企業年金"],
         result:{ assetClass:"年金", currency:"JPY", sector:"分散" } },
+      { words:["先進国債券","外国債券","グローバル債券","世界債券"],
+        result:{ assetClass:"債券", currency:"USD", sector:"債券" } },
+      { words:["新興国債券"],
+        result:{ assetClass:"債券", currency:"その他", sector:"債券" } },
       { words:["米国債","アメリカ国債","米国国債","トレジャリー"],
         result:{ assetClass:"債券", currency:"USD", sector:"債券" } },
       { words:["個人向け国債","国債","国庫債券","利付国債"],
         result:{ assetClass:"国債", currency:"JPY", sector:"債券" } },
       { words:["預金","普通預金","定期","現金","MRF","MMF"],
         result:{ assetClass:"現金", currency:"JPY", sector:"現金" } },
+      { words:["レバナス"],
+        result:{ assetClass:"株式", currency:"USD", sector:"分散" } },
+      { words:["外国株式"],
+        result:{ assetClass:"株式", currency:"USD", sector:"分散" } },
+      { words:["日本厳選","日本プレミアム","日本株式","日本株"],
+        result:{ assetClass:"株式", currency:"JPY", sector:"分散" } },
       { words:["金融","銀行","XLF"],
         result:{ assetClass:"株式", currency:"USD", sector:"金融" } },
       { words:["ゴールド","GLD","GLDM","IAU","コモディティ","原油","プラチナ","純金","金ETF","銀ETF","純銀","シルバー","貴金属","SLV","PPLT"],
@@ -582,6 +592,11 @@
       ["SCHD", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["SPXL", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["SOXL", { assetClass:"株式", currency:"USD", sector:"テクノロジー" }],
+      ["QLD", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["GXDW", { assetClass:"株式", currency:"USD", sector:"テクノロジー" }],
+      ["VXUS", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["IEFA", { assetClass:"株式", currency:"USD", sector:"分散" }],
+      ["EFA", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["1489", { assetClass:"株式", currency:"JPY", sector:"分散" }],
       ["VTI", { assetClass:"株式", currency:"USD", sector:"分散" }],
       ["VT", { assetClass:"株式", currency:"USD", sector:"分散" }]
@@ -643,6 +658,8 @@
     var MIX_SPYD = {"不動産":26,"消費財":19,"金融":12,"公益事業":10,"素材":7,"通信":6,"エネルギー":5,"ヘルスケア":4,"テクノロジー":4,"資本財":5,"その他":2};
     var MIX_VIG = {"テクノロジー":25,"金融":21,"ヘルスケア":20,"資本財":11,"消費財":14,"エネルギー":4,"素材":3,"公益事業":2};
     var MIX_VEA = {"金融":24,"資本財":17,"テクノロジー":14,"ヘルスケア":9,"消費財":13,"素材":7,"通信":4,"エネルギー":6,"公益事業":3,"不動産":2,"その他":1};
+    // GXDWはテーマ型ETFの集まりのため、テクノロジー中心の概算。
+    var MIX_GXDW = {"テクノロジー":70,"通信":10,"ヘルスケア":5,"消費財":5,"金融":5,"その他":5};
 
     // 内訳を合計ちょうど100.0%にそろえる：割合按分で正規化し、小数1桁に
     // 丸めた端数は最大の分野で調整する。自動推定・保存済みデータの
@@ -671,6 +688,34 @@
       var n = String(name || "").toUpperCase().replace(/[\s　]/g, "");
       return ["除く米国","米国除く","米国を除く","米国除外","除くアメリカ","アメリカ除く","EX-US","EXUS","EX.USA","EXUSA"].some(function(w){ return n.indexOf(w) >= 0; });
     }
+    // 「除く日本」系（全世界・先進国とも日本を含まない）。
+    function isExJapanName(name) {
+      var n = String(name || "").toUpperCase().replace(/[\s　]/g, "");
+      return ["除く日本","日本除く","日本を除く","日本除外","EX-JAPAN","EXJAPAN","EX.JAPAN"].some(function(w){ return n.indexOf(w) >= 0; });
+    }
+    function normalizedName(name) {
+      return String(name || "").toUpperCase().replace(/[\s　]/g, "");
+    }
+    // 日本株ファンド一般（日本厳選プレミアム株式オープン等）。除く日本は対象外。
+    function isJapanEquityName(name) {
+      var n = normalizedName(name);
+      if (isExJapanName(name)) return false;
+      if (n.indexOf("TOPIX") >= 0 || n.indexOf("日経") >= 0) return true;
+      return n.indexOf("日本") >= 0 &&
+        ["株式","株","厳選","プレミアム"].some(function(w){ return n.indexOf(w) >= 0; });
+    }
+    // 先進国・外国債券（株式の通貨テーブルを使わない）。
+    function isDevelopedBondName(name) {
+      var n = normalizedName(name);
+      return ["先進国債券","外国債券","グローバル債券","世界債券"].some(function(w){ return n.indexOf(w) >= 0; });
+    }
+    function isEmergingBondName(name) {
+      return normalizedName(name).indexOf("新興国債券") >= 0;
+    }
+    // 外国株式インデックス等（先進国・日本除く）。除く米国はVEA相当を優先する。
+    function isForeignEquityName(name) {
+      return normalizedName(name).indexOf("外国株式") >= 0 && !isExUsName(name);
+    }
     // 保存済み内訳が旧誤判定テーブルと完全一致するか（手修正は尊重する）。
     function weightsEqualTable(weights, table) {
       var keys = Object.keys(weights || {}).filter(function(k){ return Number(weights[k]) > 0; });
@@ -686,6 +731,19 @@
         }
         return false;
       }
+      // 債券・除く米国／日本・個別ティッカーは一般判定より先に確定させる
+      // （先進国債券が先進国株に、除くアメリカが米国株にならないように）。
+      if (isDevelopedBondName(name) || isEmergingBondName(name)) return {"債券":100};
+      if (hasWordToken(n, "QLD") || has("レバナス")) return Object.assign({}, MIX_NASDAQ100);
+      if (hasWordToken(n, "GXDW")) return Object.assign({}, MIX_GXDW);
+      if (hasWordToken(n, "VXUS") || hasWordToken(n, "IEFA") || hasWordToken(n, "EFA")) return Object.assign({}, MIX_VEA);
+      if (isExUsName(name)) return Object.assign({}, MIX_VEA);
+      if (isExJapanName(name)) {
+        return has("全世界","オールカントリー","オルカン","ACWI") || hasWordToken(n, "VT")
+          ? Object.assign({}, MIX_WORLD) : Object.assign({}, MIX_DEVELOPED);
+      }
+      if (isForeignEquityName(name)) return Object.assign({}, MIX_DEVELOPED);
+      if (isJapanEquityName(name)) return Object.assign({}, MIX_JAPAN);
       if (has("VDC")) return {"消費財":100};
       if (has("VHT")) return {"ヘルスケア":100};
       if (has("テクノロジー","半導体","情報技術","SOXX","SOXL","XLK")) return {"テクノロジー":100};
@@ -720,12 +778,26 @@
       return {"その他":100};
     }
 
+    // 旧誤判定で保存された分野内訳テーブル（完全一致した場合のみ救済する）。
+    function oldWrongSectorTables(name) {
+      var n = normalizedName(name);
+      if (isDevelopedBondName(name)) return [MIX_DEVELOPED];
+      if (isEmergingBondName(name)) return [MIX_EMERGING];
+      if (isExUsName(name)) return [MIX_DEVELOPED];
+      if (hasWordToken(n, "QLD") || hasWordToken(n, "GXDW") || hasWordToken(n, "VXUS") ||
+          hasWordToken(n, "IEFA") || hasWordToken(n, "EFA") ||
+          n.indexOf("レバナス") >= 0 || isForeignEquityName(name) || isJapanEquityName(name)) {
+        return [{"その他":100}];
+      }
+      return [];
+    }
     function effectiveMix(h) {
       var stored = Object.keys(h.sectorWeights || {}).filter(function(k){ return h.sectorWeights[k] > 0; });
       var raw;
-      if (stored.length > 0 && isExUsName(h.name) && weightsEqualTable(h.sectorWeights, MIX_DEVELOPED)) {
-        // 旧誤判定（米国含む先進国株の内訳）で保存された分だけ救済する。
-        raw = Object.assign({}, MIX_VEA);
+      var wrongSector = oldWrongSectorTables(h.name);
+      if (stored.length > 0 && wrongSector.some(function(t){ return weightsEqualTable(h.sectorWeights, t); })) {
+        // 旧誤判定で保存された分だけ、新しい推定に寄せて救済する。
+        raw = estimateSectorMix(h.name, { assetClass: h.assetClass, currency: h.currency, sector: h.sector });
       } else if (stored.length > 0) {
         raw = {}; stored.forEach(function(k){ raw[k] = h.sectorWeights[k]; });
       } else {
@@ -747,6 +819,12 @@
     var CUR_EXP_DEVELOPED = {"USD":77,"EUR":8,"GBP":4,"CHF":3,"その他":8};
     var CUR_EXP_EUROPE = {"EUR":51,"GBP":23,"CHF":15,"その他":11};
     var CUR_EXP_VEA = {"JPY":21,"GBP":12,"EUR":26,"CHF":7,"その他":34};
+    // 全世界株式（除く日本）：全世界の円分を除いて按分した概算。
+    var CUR_EXP_WORLD_EX_JAPAN = {"USD":67.4,"EUR":8.4,"GBP":3.2,"CHF":2.1,"その他":18.9};
+    // 先進国・外国債券：米ドル中心の概算（株式のテーブルは使わない）。
+    var CUR_EXP_DEVELOPED_BOND = {"USD":60,"EUR":25,"GBP":5,"その他":10};
+    // 新興国債券：その他中心の概算。
+    var CUR_EXP_EMERGING_BOND = {"USD":20,"その他":80};
     // ゴールド（銀・プラチナ等の貴金属を含む）は、米ドル枠に入れず
     // 通貨別表示で別枠にする。為替ヘッジあり／なしを問わず表示は
     // ゴールド枠で、為替シミュレーションでの扱いだけ分ける（後述）。
@@ -788,7 +866,17 @@
         return {"JPY":100};
       }
       if (hasWordToken(n, "VTI")) return {"USD":100};
+      if (isEmergingBondName(name)) return Object.assign({}, CUR_EXP_EMERGING_BOND);
+      if (isDevelopedBondName(name)) return Object.assign({}, CUR_EXP_DEVELOPED_BOND);
+      if (hasWordToken(n, "QLD") || hasWordToken(n, "GXDW") || has("レバナス")) return {"USD":100};
+      if (hasWordToken(n, "VXUS") || hasWordToken(n, "IEFA") || hasWordToken(n, "EFA")) return Object.assign({}, CUR_EXP_VEA);
       if (isExUsName(name)) return Object.assign({}, CUR_EXP_VEA);
+      if (isExJapanName(name)) {
+        return has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","2559") || hasWordToken(n, "VT")
+          ? Object.assign({}, CUR_EXP_WORLD_EX_JAPAN) : Object.assign({}, CUR_EXP_DEVELOPED);
+      }
+      if (isForeignEquityName(name)) return Object.assign({}, CUR_EXP_DEVELOPED);
+      if (isJapanEquityName(name)) return {"JPY":100};
       if (has("全世界","オールカントリー","オルカン","オール・カントリー","ACWI","2559") || hasWordToken(n, "VT")) return Object.assign({}, CUR_EXP_WORLD);
       if (has("VGK","欧州","ヨーロッパ","ユーロ圏","欧州株")) return Object.assign({}, CUR_EXP_EUROPE);
       if (has("VEA")) return Object.assign({}, CUR_EXP_VEA);
@@ -819,6 +907,22 @@
       if (cls.sector === "分散") return Object.assign({}, CUR_EXP_WORLD);
       return {"JPY":100};
     }
+    // 旧誤判定で保存された通貨内訳テーブル（完全一致した場合のみ救済する）。
+    function oldWrongCurrencyTables(name) {
+      var n = normalizedName(name);
+      if (isDevelopedBondName(name)) return [CUR_EXP_DEVELOPED, {"JPY":100}];
+      if (isEmergingBondName(name)) return [{"その他":100}];
+      if (isExUsName(name)) return [CUR_EXP_DEVELOPED];
+      if (isExJapanName(name) &&
+          (n.indexOf("全世界") >= 0 || n.indexOf("オールカントリー") >= 0 || n.indexOf("オルカン") >= 0 ||
+           n.indexOf("ACWI") >= 0 || hasWordToken(n, "VT"))) return [CUR_EXP_WORLD];
+      if (hasWordToken(n, "QLD") || hasWordToken(n, "GXDW") || hasWordToken(n, "VXUS") ||
+          hasWordToken(n, "IEFA") || hasWordToken(n, "EFA") ||
+          n.indexOf("レバナス") >= 0 || isForeignEquityName(name)) {
+        return [{"JPY":100}];
+      }
+      return [];
+    }
     function effectiveCurrencyExposure(h) {
       // 保存済み内訳のAUD（豪ドル）は表示区分がないため「その他」に寄せる
       // （黙って落として残りを100%に膨らませない）。
@@ -837,9 +941,9 @@
       if (stored.length === 1 && (stored[0] === "USD" || stored[0] === "JPY") &&
           (isGoldName(h.name) || h.assetClass === "コモディティ")) {
         raw = {"ゴールド":100};
-      } else if (isExUsName(h.name) && weightsEqualTable(storedWeights, CUR_EXP_DEVELOPED)) {
-        // 旧誤判定（米ドル77%等の米国含む先進国株）で保存された分だけ救済する。
-        raw = Object.assign({}, CUR_EXP_VEA);
+      } else if (oldWrongCurrencyTables(h.name).some(function(t){ return weightsEqualTable(storedWeights, t); })) {
+        // 旧誤判定で保存された分だけ、新しい推定に寄せて救済する。
+        raw = estimateCurrencyExposure(h.name, { assetClass: h.assetClass, currency: h.currency, sector: h.sector });
       } else if (stored.length === 1 && stored[0] !== "JPY" && stored[0] !== "ゴールド" &&
                  isHedgedName(h.name) && !isGoldName(h.name)) {
         // ヘッジあり商品の保存済み内訳が単独の外貨100%（旧自動推定など）の
@@ -2079,7 +2183,7 @@
       return '<section class="card"><h2>通貨別の割合（実質エクスポージャー・円換算）</h2><div class="donut-flex">' +
         donutSVG(slices, 168, fmtYen(total), "総資産") +
         '<div style="flex:1 1 220px">' + sliceListHTML(slices) + "</div></div>" +
-        '<p class="note divider-note">集計の前提：建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></section>';
+        '<p class="note divider-note">集計の前提：建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ）・外国株式 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、全世界株式（除く日本）は円分を除いた概算、先進国・外国債券 米ドル約60%・ユーロ約25%・英ポンド約5%・その他約10%（概算）、GXDW・QLD・レバナス 米ドル100%（GXDWの分野はテクノロジー中心の概算）、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></section>';
     }
 
     // ------------------------------------------------------------------
@@ -2152,7 +2256,7 @@
       if (breakdownMode === "currency") {
         body = '<div class="donut-flex">' + donutSVG(byCurrency, 168, fmtYen(total), "総資産") +
           '<div style="flex:1 1 220px">' + sliceListHTML(byCurrency) + "</div></div>" +
-          '<details class="compact-details" data-fold="bd-currency-note"' + foldOpenAttr("bd-currency-note", false) + '><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ） 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
+          '<details class="compact-details" data-fold="bd-currency-note"' + foldOpenAttr("bd-currency-note", false) + '><summary>集計の前提</summary><p class="note">建て通貨ではなく実質エクスポージャー（目安）。各資産の評価額を通貨内訳で按分し、総資産比を表示。初期値は商品名からの推定（2026年11月末の指数構成に基づく概算）。例：全世界株式 米ドル約64%・ユーロ約8%・円約5%・英ポンド約3%・スイスフラン約2%・その他約18%、全米株式 米ドル100%、VGK等欧州株 ユーロ約51%・英ポンド約23%・スイスフラン約15%・その他約11%、先進国株式（除く米国）・VEA 円約21%・ユーロ約26%・英ポンド約12%・スイスフラン約7%・その他約34%（全世界株式（除く米国）も同概算で、新興国分はその他が多め）、先進国株（MSCIコクサイ）・外国株式 米ドル約77%・ユーロ約8%・英ポンド約4%・スイスフラン約3%・その他約8%、全世界株式（除く日本）は円分を除いた概算、先進国・外国債券 米ドル約60%・ユーロ約25%・英ポンド約5%・その他約10%（概算）、GXDW・QLD・レバナス 米ドル100%（GXDWの分野はテクノロジー中心の概算）、為替ヘッジあり 円100%、年金は全世界株式として推定。ゴールドは別枠（為替試算ではヘッジなしはドル円連動、ヘッジありは不変）。内訳は資産タブの編集で変更可。「MMF」だけの登録は円100%集計。外貨建ては商品名に通貨名（ドル・ユーロ等）を入れてください。</p></details>';
       } else if (breakdownMode === "sector") {
         body = mix.slices.length > 0
           ? '<div class="donut-flex">' + donutSVG(mix.slices, 168, fmtYen(mix.investedTotal), "投資総資産") +
